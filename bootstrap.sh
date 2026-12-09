@@ -15,6 +15,8 @@ BREW_BIN="${BREW_BIN:-/opt/homebrew/bin/brew}"
 OP_ACCOUNT="my.1password.com"
 ONEPASSWORD_APP="${ONEPASSWORD_APP:-/Applications/1Password.app}"
 BELUGA_APP="${BELUGA_APP:-/Applications/Beluga.app}"
+# The beluga CLI wrapper. The app writes it on a working Mac. On a new Mac it can be missing.
+BELUGA_WRAPPER="$HOME/.local/bin/beluga"
 CHAT_ID_FILE="$HOME/.config/dotfile/setup-chat-id"
 SETUP_MESSAGE="Set up this Mac. Use the machine-setup skill (.claude/skills/machine-setup/SKILL.md in this repo) and do the full setup. Ask me only for the things that the skill tells you to ask."
 # shellcheck disable=SC2016 # The usage text shows the command as the user types it.
@@ -79,9 +81,11 @@ print_plan() {
     echo "4. 1Password: $DOTFILE_DIR/install.sh 1password, open 1Password, check op vault list --account $OP_ACCOUNT on this terminal (on a failure: the op error and a hint, Enter tries again, Ctrl+C skips)"
   fi
   echo "5. Claude Code: curl -fsSL $CLAUDE_INSTALL_URL | bash, then claude auth login"
-  echo "6. Beluga: $DOTFILE_DIR/install.sh beluga, open $BELUGA_APP, wait until beluga status reports that it runs"
+  echo "6. Beluga: $DOTFILE_DIR/install.sh beluga, open $BELUGA_APP, wait until beluga status reports that it runs;"
+  echo "   write $BELUGA_WRAPPER when it is missing; add ~/.local/bin to PATH in ~/.zprofile"
   echo "7. Beluga project: beluga project add $DOTFILE_DIR"
-  echo "8. Setup chat: beluga chat start <project> \"$SETUP_MESSAGE\""
+  echo "8. Setup chat: beluga mcp on when beluga mcp status is not on (the listener for external agents), then"
+  echo "   beluga chat start <project> \"$SETUP_MESSAGE\""
 }
 
 # step <number> <title> <function> — print the step title, then run the function.
@@ -183,21 +187,38 @@ install_claude_code() {
   [ "$did" = true ] || already_done "Claude Code is installed and signed in"
 }
 
-# 6. install.sh beluga downloads the app. The first run of the app puts the beluga CLI in ~/.local/bin.
+# 6. install.sh beluga downloads the app. Then the step makes sure that new shells find beluga and claude.
 start_beluga() {
   if [ -d "$BELUGA_APP" ] && beluga_running; then
     already_done "Beluga runs"
-    return 0
+  else
+    if [ ! -d "$BELUGA_APP" ]; then
+      "$DOTFILE_DIR/install.sh" beluga < /dev/null || die "the Beluga install failed"
+    fi
+    open "$BELUGA_APP"
+    echo "Beluga opens. Do these steps:"
+    echo "  1. If macOS blocks Beluga, open System Settings > Privacy & Security and click Open Anyway."
+    echo "  2. Finish the first run of Beluga."
+    echo "The script waits until Beluga runs."
+    wait_until beluga_running || die "Beluga does not run. Open it, then run this script again"
   fi
-  if [ ! -d "$BELUGA_APP" ]; then
-    "$DOTFILE_DIR/install.sh" beluga < /dev/null || die "the Beluga install failed"
-  fi
-  open "$BELUGA_APP"
-  echo "Beluga opens. Do these steps:"
-  echo "  1. If macOS blocks Beluga, open System Settings > Privacy & Security and click Open Anyway."
-  echo "  2. Finish the first run of Beluga."
-  echo "The script waits until Beluga runs."
-  wait_until beluga_running || die "Beluga does not run. Open it, then run this script again"
+  write_beluga_wrapper
+  # shellcheck disable=SC2016 # Write the line for the next shell.
+  append_line 'export PATH="$HOME/.local/bin:$PATH"' "$HOME/.zprofile"
+}
+
+# write_beluga_wrapper — write the beluga CLI wrapper when it is missing. Keep a wrapper that exists.
+write_beluga_wrapper() {
+  [ -e "$BELUGA_WRAPPER" ] && return 0
+  mkdir -p "$(dirname "$BELUGA_WRAPPER")"
+  cat > "$BELUGA_WRAPPER" <<EOF
+#!/bin/sh
+# Beluga CLI: runs the copy bundled in Beluga.app with the app's own node.
+APP="$BELUGA_APP/Contents"
+exec "\$APP/MacOS/node" "\$APP/Resources/daemon/dist/cli.js" "\$@"
+EOF
+  chmod 755 "$BELUGA_WRAPPER"
+  echo "Wrote the beluga CLI wrapper: $BELUGA_WRAPPER"
 }
 
 # 7. Beluga runs the setup agent in the dotfile project.
@@ -212,18 +233,47 @@ add_beluga_project() {
 
 # 8. Start the stage 2 chat one time. Its id stays in CHAT_ID_FILE.
 start_setup_chat() {
-  local project chat_id
+  local project chat_id error_file
   if [ -s "$CHAT_ID_FILE" ]; then
     already_done "the setup chat $(cat "$CHAT_ID_FILE") exists (delete $CHAT_ID_FILE to start a new chat)"
     return 0
   fi
   project="$(dotfile_project)"
+  turn_on_beluga_mcp
   echo "Beluga asks one time to allow \"Beluga CLI\". Click Allow."
-  chat_id="$(beluga_cli chat start "$project" "$SETUP_MESSAGE" < /dev/null)" || die "beluga chat start failed. Click Allow in Beluga, then run this script again"
+  error_file="$(mktemp)"
+  if ! chat_id="$(beluga_cli chat start "$project" "$SETUP_MESSAGE" 2> "$error_file" < /dev/null)"; then
+    cat "$error_file" >&2
+    if grep -q 'mcp on' "$error_file"; then
+      rm -f "$error_file"
+      die "Run $BELUGA_WRAPPER mcp on, then run the bootstrap again."
+    fi
+    rm -f "$error_file"
+    die "beluga chat start failed. Click Allow in Beluga, then run this script again"
+  fi
+  rm -f "$error_file"
   mkdir -p "$(dirname "$CHAT_ID_FILE")"
   printf '%s\n' "$chat_id" > "$CHAT_ID_FILE"
   echo "Setup chat: $chat_id"
   echo "Open Beluga and follow the chat. The agent asks you when it needs you."
+}
+
+# turn_on_beluga_mcp — beluga chat needs the listener for external agents. It is off until beluga mcp on.
+# beluga mcp on stays on across restarts.
+turn_on_beluga_mcp() {
+  local output
+  beluga_mcp_on && return 0
+  echo "Turning on the Beluga listener for external agents: beluga mcp on"
+  output="$(beluga_cli mcp on 2>&1 < /dev/null)"
+  if ! wait_until beluga_mcp_on; then
+    [ -z "$output" ] || echo "$output"
+    beluga_cli mcp status 2>&1 < /dev/null
+    die "the Beluga listener for external agents is off. Run $BELUGA_WRAPPER mcp on, then run the bootstrap again."
+  fi
+}
+
+beluga_mcp_on() {
+  beluga_cli mcp status 2>/dev/null < /dev/null | grep -q '^External agents: on'
 }
 
 # run_interactive <command...> — run a command that reads the keyboard.

@@ -11,7 +11,7 @@ Use `bash -c` as above. `curl … | bash` also works, but then the script must f
 
 The setup has two stages:
 
-1. **`bootstrap.sh`** installs the minimum for an agent: the Xcode command-line tools, Homebrew, this repo in `~/dotfile` (HTTPS clone), 1Password and its CLI, the Claude Code CLI and Beluga. Then it adds `~/dotfile` as a Beluga project and starts a Beluga chat. Each step skips when it is already done, so you can run it again. `bootstrap.sh --dry-run` prints the steps and changes nothing. `--skip-1password` skips the 1Password sign-in.
+1. **`bootstrap.sh`** installs the minimum for an agent: the Xcode command-line tools, Homebrew, this repo in `~/dotfile` (HTTPS clone), 1Password and its CLI, the Claude Code CLI and Beluga. It writes the `~/.local/bin/beluga` CLI wrapper when it is missing and adds `~/.local/bin` to PATH in `~/.zprofile`. Then it adds `~/dotfile` as a Beluga project, turns on the Beluga listener for external agents (`beluga mcp on`, needed by `beluga chat`) and starts a Beluga chat. Each step skips when it is already done, so you can run it again. `bootstrap.sh --dry-run` prints the steps and changes nothing. `--skip-1password` skips the 1Password sign-in.
 2. **The [`machine-setup`](.claude/skills/machine-setup/SKILL.md) skill** runs in that chat. The agent runs `./install.sh --check`, installs each missing package with `./install.sh <package>`, fixes the failures, walks the manual configurations below and writes a Beluga report. It asks you only for a password, a sign-in, a macOS prompt or an App Store app.
 
 What you do during stage 1:
