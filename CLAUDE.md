@@ -12,7 +12,7 @@ macOS dotfile repo w/ automated dev environment setup. Installs shell config, CL
 
 ```bash
 # New Mac, stage 1: CLT, Homebrew, clone, 1Password, Claude Code, Beluga, then a Beluga chat that runs the machine-setup skill (stage 2)
-curl -fsSL https://raw.githubusercontent.com/rstagi/dotfile/main/bootstrap.sh | bash
+bash -c "$(curl -fsSL https://raw.githubusercontent.com/rstagi/dotfile/main/bootstrap.sh)"
 ./bootstrap.sh --dry-run          # print the steps, change nothing
 ./bootstrap.sh --skip-1password
 
