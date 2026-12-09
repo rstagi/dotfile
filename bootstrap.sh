@@ -1,0 +1,280 @@
+#!/bin/bash
+# Stage 1 of the setup of a new Mac. Run it with:
+#   curl -fsSL https://raw.githubusercontent.com/rstagi/dotfile/main/bootstrap.sh | bash
+# It installs the minimum for an agent to do the rest: the command-line tools, Homebrew, this repo,
+# 1Password, Claude Code and Beluga. Then it starts a Beluga chat that runs the machine-setup skill (stage 2).
+# Each step skips when it is already done. Options: --dry-run, --skip-1password.
+set -u
+
+DOTFILE_REPO="https://github.com/rstagi/dotfile.git"
+DOTFILE_DIR="${DOTFILE_DIR:-$HOME/dotfile}"
+HOMEBREW_INSTALL_URL="https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh"
+CLAUDE_INSTALL_URL="https://claude.ai/install.sh"
+BREW_BIN="${BREW_BIN:-/opt/homebrew/bin/brew}"
+OP_ACCOUNT="my.1password.com"
+ONEPASSWORD_APP="${ONEPASSWORD_APP:-/Applications/1Password.app}"
+BELUGA_APP="${BELUGA_APP:-/Applications/Beluga.app}"
+CHAT_ID_FILE="$HOME/.config/dotfile/setup-chat-id"
+SETUP_MESSAGE="Set up this Mac. Use the machine-setup skill (.claude/skills/machine-setup/SKILL.md in this repo) and do the full setup. Ask me only for the things that the skill tells you to ask."
+# The script reads its own text from stdin (curl | bash). Questions read from the terminal.
+TTY="${BOOTSTRAP_TTY:-/dev/tty}"
+POLL_SECONDS="${BOOTSTRAP_POLL_SECONDS:-5}"
+# 0 means no limit. Tests set a limit, so a broken fake cannot make the test hang.
+MAX_POLLS="${BOOTSTRAP_MAX_POLLS:-0}"
+STEP_COUNT=8
+DRY_RUN=false
+SKIP_1PASSWORD=false
+WAIT_SKIPPED=false
+
+main() {
+  parse_arguments "$@" || return 2
+  if [ "$DRY_RUN" = true ]; then
+    print_plan
+    return 0
+  fi
+  export PATH="$HOME/.local/bin:$PATH"
+  step 1 "Xcode command-line tools" install_command_line_tools || return 1
+  step 2 "Homebrew" install_homebrew || return 1
+  step 3 "dotfile repo in $DOTFILE_DIR" clone_dotfile || return 1
+  step 4 "1Password sign-in" sign_in_1password || return 1
+  step 5 "Claude Code CLI and sign-in" install_claude_code || return 1
+  step 6 "Beluga" start_beluga || return 1
+  step 7 "Beluga project for $DOTFILE_DIR" add_beluga_project || return 1
+  step 8 "Beluga setup chat" start_setup_chat || return 1
+  echo
+  echo "Stage 1 is done. Follow the setup chat in Beluga."
+}
+
+parse_arguments() {
+  local arg
+  for arg in "$@"; do
+    case "$arg" in
+      --dry-run) DRY_RUN=true ;;
+      --skip-1password) SKIP_1PASSWORD=true ;;
+      -h|--help)
+        echo "Usage: bootstrap.sh [--dry-run] [--skip-1password]"
+        exit 0
+        ;;
+      *)
+        echo "bootstrap: unknown option '$arg'. Usage: bootstrap.sh [--dry-run] [--skip-1password]" >&2
+        return 1
+        ;;
+    esac
+  done
+}
+
+# print_plan — print the steps. Run no command.
+print_plan() {
+  echo "bootstrap.sh --dry-run: the steps below. Each step skips when it is already done. Nothing changes."
+  echo "1. Xcode command-line tools: xcode-select --install, then wait until xcode-select -p works"
+  echo "2. Homebrew: sudo -v (your password, one time), the Homebrew install script, brew shellenv in ~/.zprofile"
+  echo "3. dotfile repo: git clone $DOTFILE_REPO $DOTFILE_DIR"
+  if [ "$SKIP_1PASSWORD" = true ]; then
+    echo "4. 1Password: skipped (--skip-1password)"
+  else
+    echo "4. 1Password: $DOTFILE_DIR/install.sh 1password, open 1Password, wait until op vault list --account $OP_ACCOUNT works"
+  fi
+  echo "5. Claude Code: curl -fsSL $CLAUDE_INSTALL_URL | bash, then claude auth login"
+  echo "6. Beluga: $DOTFILE_DIR/install.sh beluga, open $BELUGA_APP, wait until beluga status reports that it runs"
+  echo "7. Beluga project: beluga project add $DOTFILE_DIR"
+  echo "8. Setup chat: beluga chat start <project> \"$SETUP_MESSAGE\""
+}
+
+# step <number> <title> <function> — print the step title, then run the function.
+step() {
+  echo
+  echo "== $1/$STEP_COUNT $2 =="
+  "$3"
+}
+
+already_done() {
+  echo "Already done: $1"
+}
+
+# 1. The command-line tools supply git and the compilers. xcode-select --install opens a dialog.
+install_command_line_tools() {
+  if xcode-select -p > /dev/null 2>&1; then
+    already_done "the command-line tools are installed"
+    return 0
+  fi
+  xcode-select --install > /dev/null 2>&1 < /dev/null
+  echo "Click Install in the dialog that macOS shows. The script waits until the install is done."
+  wait_until false xcode-select -p || die "the command-line tools are not installed"
+}
+
+# 2. Homebrew asks for the password through sudo. Ask for it here one time, then run the install with no questions.
+install_homebrew() {
+  local brew_cmd
+  if brew_cmd="$(command -v brew)" || { [ -x "$BREW_BIN" ] && brew_cmd="$BREW_BIN"; }; then
+    already_done "Homebrew is installed"
+  else
+    echo "Homebrew needs your Mac password one time."
+    # shellcheck disable=SC2024 # The redirect gives sudo the terminal for the password prompt.
+    sudo -v < "$TTY" || die "sudo did not get the password"
+    NONINTERACTIVE=1 /bin/bash -c "$(curl -fsSL "$HOMEBREW_INSTALL_URL")" < /dev/null || die "the Homebrew install failed"
+    brew_cmd="$BREW_BIN"
+  fi
+  append_line "eval \"\$($BREW_BIN shellenv)\"" "$HOME/.zprofile"
+  eval "$("$brew_cmd" shellenv)"
+}
+
+# 3. Clone over HTTPS: the SSH key comes later, from 1Password.
+clone_dotfile() {
+  if [ -d "$DOTFILE_DIR" ]; then
+    already_done "$DOTFILE_DIR exists"
+    return 0
+  fi
+  git clone "$DOTFILE_REPO" "$DOTFILE_DIR" < /dev/null || die "git clone failed"
+}
+
+# 4. The MCP keys of claude-config come from 1Password (vault "Remote Agents"). Ctrl+C in the wait skips the step.
+sign_in_1password() {
+  if [ "$SKIP_1PASSWORD" = true ]; then
+    echo "Skipped: 1Password (--skip-1password). The setup agent asks you to sign in later."
+    return 0
+  fi
+  if op_signed_in; then
+    already_done "op is signed in to $OP_ACCOUNT"
+    return 0
+  fi
+  if [ ! -d "$ONEPASSWORD_APP" ] || ! command -v op > /dev/null; then
+    "$DOTFILE_DIR/install.sh" 1password < /dev/null || die "the 1Password install failed"
+  fi
+  open "$ONEPASSWORD_APP"
+  echo "Do these steps in 1Password:"
+  echo "  1. Sign in to your account ($OP_ACCOUNT)."
+  echo "  2. Open Settings > Developer. Turn on \"Integrate with 1Password CLI\"."
+  echo "  3. Optional: on the same page, turn on the SSH agent."
+  echo "  4. When 1Password asks to allow access for the terminal, click Authorize."
+  echo "The script waits until op can read your vaults. Press Ctrl+C to skip this step."
+  if wait_until true op_signed_in; then
+    echo "1Password: signed in."
+  else
+    echo "Skipped: 1Password sign-in. The setup agent asks you to sign in later."
+  fi
+}
+
+# 5. The official install script puts claude in ~/.local/bin. main puts that folder on PATH.
+install_claude_code() {
+  local did=false
+  if ! command -v claude > /dev/null; then
+    curl -fsSL "$CLAUDE_INSTALL_URL" | bash || die "the Claude Code install failed"
+    command -v claude > /dev/null || die "claude is not in ~/.local/bin after the install"
+    did=true
+  fi
+  if ! claude_signed_in; then
+    echo "Sign in to Claude in the browser window that opens."
+    claude auth login < "$TTY"
+    claude_signed_in || die "Claude Code is not signed in. Run: claude auth login"
+    did=true
+  fi
+  [ "$did" = true ] || already_done "Claude Code is installed and signed in"
+}
+
+# 6. install.sh beluga downloads the app. The first run of the app puts the beluga CLI in ~/.local/bin.
+start_beluga() {
+  if [ -d "$BELUGA_APP" ] && beluga_running; then
+    already_done "Beluga runs"
+    return 0
+  fi
+  if [ ! -d "$BELUGA_APP" ]; then
+    "$DOTFILE_DIR/install.sh" beluga < /dev/null || die "the Beluga install failed"
+  fi
+  open "$BELUGA_APP"
+  echo "Beluga opens. Do these steps:"
+  echo "  1. If macOS blocks Beluga, open System Settings > Privacy & Security and click Open Anyway."
+  echo "  2. Finish the first run of Beluga."
+  echo "The script waits until Beluga runs."
+  wait_until false beluga_running || die "Beluga does not run. Open it, then run this script again"
+}
+
+# 7. Beluga runs the setup agent in the dotfile project.
+add_beluga_project() {
+  if [ -n "$(dotfile_project)" ]; then
+    already_done "Beluga has the project $(dotfile_project)"
+    return 0
+  fi
+  beluga_cli project add "$DOTFILE_DIR" < /dev/null || die "beluga project add failed"
+  [ -n "$(dotfile_project)" ] || die "Beluga does not list $DOTFILE_DIR as a project"
+}
+
+# 8. Start the stage 2 chat one time. Its id stays in CHAT_ID_FILE.
+start_setup_chat() {
+  local project chat_id
+  if [ -s "$CHAT_ID_FILE" ]; then
+    already_done "the setup chat $(cat "$CHAT_ID_FILE") exists (delete $CHAT_ID_FILE to start a new chat)"
+    return 0
+  fi
+  project="$(dotfile_project)"
+  echo "Beluga asks one time to allow \"Beluga CLI\". Click Allow."
+  chat_id="$(beluga_cli chat start "$project" "$SETUP_MESSAGE" < /dev/null)" || die "beluga chat start failed. Click Allow in Beluga, then run this script again"
+  mkdir -p "$(dirname "$CHAT_ID_FILE")"
+  printf '%s\n' "$chat_id" > "$CHAT_ID_FILE"
+  echo "Setup chat: $chat_id"
+  echo "Open Beluga and follow the chat. The agent asks you when it needs you."
+}
+
+# wait_until <skippable> <command...> — run the command each POLL_SECONDS until it succeeds.
+# When <skippable> is true, Ctrl+C stops the wait and the function returns 1. Else Ctrl+C stops the script.
+wait_until() {
+  local skippable=$1 polls=0
+  shift
+  WAIT_SKIPPED=false
+  [ "$skippable" = true ] && trap 'WAIT_SKIPPED=true' INT
+  until "$@" > /dev/null 2>&1 < /dev/null; do
+    polls=$((polls + 1))
+    if [ "$WAIT_SKIPPED" = true ] || { [ "$MAX_POLLS" -gt 0 ] && [ "$polls" -ge "$MAX_POLLS" ]; }; then
+      trap - INT
+      return 1
+    fi
+    sleep "$POLL_SECONDS"
+  done
+  trap - INT
+}
+
+op_signed_in() {
+  command -v op > /dev/null && op vault list --account "$OP_ACCOUNT" > /dev/null 2>&1 < /dev/null
+}
+
+claude_signed_in() {
+  claude auth status 2>/dev/null < /dev/null | grep -q '"loggedIn": *true'
+}
+
+beluga_running() {
+  beluga_cli status --json 2>/dev/null < /dev/null | grep -q '"running": *true'
+}
+
+# beluga_cli <argument...> — run the beluga CLI. Before the first run of the app, use the copy in Beluga.app.
+beluga_cli() {
+  if command -v beluga > /dev/null; then
+    beluga "$@"
+  elif [ -x "$BELUGA_APP/Contents/MacOS/node" ]; then
+    "$BELUGA_APP/Contents/MacOS/node" "$BELUGA_APP/Contents/Resources/daemon/dist/cli.js" "$@"
+  else
+    return 127
+  fi
+}
+
+# dotfile_project — print the name of the Beluga project in DOTFILE_DIR. Print nothing when there is none.
+# beluga project list prints "<name> <folder> ...". The folder can start with ~.
+dotfile_project() {
+  local shown="$DOTFILE_DIR"
+  case "$DOTFILE_DIR" in "$HOME"/*) shown="~${DOTFILE_DIR#"$HOME"}" ;; esac
+  beluga_cli project list 2>/dev/null < /dev/null | awk -v a="$shown" -v b="$DOTFILE_DIR" '$2 == a || $2 == b { print $1; exit }'
+}
+
+# append_line <line> <file> — the same rule as in install.sh: add <line> only when <file> does not have it.
+append_line() {
+  grep -qxF -- "$1" "$2" 2>/dev/null && return 0
+  if [ -s "$2" ] && [ -n "$(tail -c 1 "$2")" ]; then
+    echo >> "$2"
+  fi
+  printf '%s\n' "$1" >> "$2"
+}
+
+die() {
+  echo "bootstrap: $1" >&2
+  exit 1
+}
+
+main "$@"

@@ -11,10 +11,18 @@ macOS dotfile repo w/ automated dev environment setup. Installs shell config, CL
 ## Key Commands
 
 ```bash
-# Full interactive install: the Brewfile (brew bundle), then each configured package
+# New Mac, stage 1: CLT, Homebrew, clone, 1Password, Claude Code, Beluga, then a Beluga chat that runs the machine-setup skill (stage 2)
+curl -fsSL https://raw.githubusercontent.com/rstagi/dotfile/main/bootstrap.sh | bash
+./bootstrap.sh --dry-run          # print the steps, change nothing
+./bootstrap.sh --skip-1password
+
+# Read-only: ok/missing per Brewfile entry, configured package, config link, MCP server, op sign-in. Exit 1 if missing
+./install.sh --check
+
+# Full interactive install (fallback): the Brewfile (brew bundle), then each configured package
 ./install.sh
 
-# Install specific packages. Only the full install runs brew upgrade.
+# Install specific packages. Never prompts. One ok/skipped/failed line per package; a failure does not stop the others; exit 1 if any failed. Only the full install runs brew upgrade.
 ./install.sh <package1> <package2>
 
 # List available packages (Brewfile entries + configured packages)
@@ -24,12 +32,13 @@ macOS dotfile repo w/ automated dev environment setup. Installs shell config, CL
 ./install.sh --dry-run <packages>
 
 # Lint shell scripts
-shellcheck install.sh install-agent-skills.sh
+shellcheck install.sh bootstrap.sh install-agent-skills.sh
 
 # Check which Brewfile entries are missing (read-only)
 brew bundle check --file=Brewfile --verbose
 
-# Installer tests (sandbox HOME, fake brew/curl; installs nothing)
+# Installer and bootstrap tests (sandbox HOME, fake brew/curl/op/claude/beluga; install nothing)
+zsh tests/bootstrap.test.sh
 zsh tests/install-packages.test.sh
 
 # All shell suites
@@ -42,6 +51,8 @@ zsh tests/visual-explainer.test.sh
 ## Architecture
 
 ```
+bootstrap.sh            Stage 1 for a new Mac (curl | bash): CLT, Homebrew, clone, 1Password, Claude Code, Beluga, setup chat
+.claude/skills/machine-setup/ Stage 2: the Beluga agent runs install.sh --check, installs the missing packages, fixes failures, asks the user only for passwords, sign-ins, macOS prompts
 install.sh              Main installer: configured packages (zsh, gh, terraform, gcloud, OrbStack, Claude config, Beluga, ...), dependency resolution
 Brewfile                Plain apps and CLI tools. Full install runs `brew bundle`; `./install.sh <name>` installs one entry
 install-agent-skills.sh Shares loop-do + assess, pr-review, asd-ste100 + visual-explainer + engineering-standards + verify-template skills across Claude Code, Codex, and Ratel Local
