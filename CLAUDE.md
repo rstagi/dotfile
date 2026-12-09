@@ -2,7 +2,7 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-Follow `CODING_STANDARDS.md` for plans, code and reviews. A plan or a PR blocks only on security, unprotected breakage of existing behavior, or a failing deterministic check. These hard blocks are always fixed. A PR review labels each finding `[major]` or `[minor]`. The repository defer policy (`flag` or `strict`) and the owner decide in the chat which other findings the PR fixes and which it defers.
+Follow `CODING_STANDARDS.md` for plans, code and reviews. A plan or a PR blocks only on security, unprotected breakage of existing behavior, or a failing deterministic check. These hard blocks are always fixed. A PR review labels each finding `[major]`, `[minor]` or `[pre-existing]`. A pre-existing finding never blocks. The repository defer policy (`flag` or `strict`) and the owner decide in the chat which other findings the PR fixes and which it defers.
 
 ## Repository Overview
 
@@ -44,11 +44,13 @@ zsh tests/visual-explainer.test.sh
 ```
 install.sh              Main installer: configured packages (zsh, gh, terraform, gcloud, OrbStack, Claude config, Beluga, ...), dependency resolution
 Brewfile                Plain apps and CLI tools. Full install runs `brew bundle`; `./install.sh <name>` installs one entry
-install-agent-skills.sh Shares loop-do + assess, pr-review, asd-ste100 + visual-explainer + engineering-standards skills across Claude Code, Codex, and Ratel Local
+install-agent-skills.sh Shares loop-do + assess, pr-review, asd-ste100 + visual-explainer + engineering-standards + verify-template skills across Claude Code, Codex, and Ratel Local
 .claude/skills/visual-explainer/ Props JSON → concept graph (graph.mjs: nodes, edges, fixed layout) → one self-contained surfable HTML page (plan|ship), zero-dep render.mjs + schemas. Narration JSON (one commentary text per report section) → report walkthrough that spotlights each section (template/walkthrough.js)
 .claude/skills/loop-do/ Pure skill, no scripts: read → ask → plan in chat → build (≤3 parallel worktree subagents in Claude Code) → Done-when check → one draft PR with proof → pr-review (≤2 rounds) → report
 .claude/skills/assess/ Idea gate: evidence → go|clarify|kill decision with a Handoff goal
 .claude/skills/engineering-standards/ One-file rules for plan, execution and review (blocking vs deferred, coding standards, TDD, tests, review rounds, human gates). Point a planner (for example Beluga advanced planning) at it. CODING_STANDARDS.md wins on conflict
+.claude/skills/verify-template/ How to write a repo's `.claude/skills/verify/` skill (start the app, smoke-test the change end to end)
+.claude/hooks/commit-gate.sh Global PreToolUse hook on Bash: reads the `Verified-by:` trailer of each `git commit`. COMMIT_GATE_MODE=off|observe (default)|enforce. Logs to ~/.claude/logs/commit-gate.jsonl. Wired by hand in ~/.claude/settings.json
 .zshrc                  Main shell config, sources extensions
 .zshrc_*_ext            Modular configs (git, python, node, terraform, docker, gcloud, vim, claude)
 ~/.zshrc_ext            User's local overrides (created by install.sh, not in repo)

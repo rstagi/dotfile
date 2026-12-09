@@ -11,7 +11,7 @@ case "${1:-} ${2:-} ${3:-}" in
     jq -cn --arg root "$FAKE_SKILL_SOURCE" '
       {candidates: [
         "checkpoint-30", "assess", "loop-do", "pr-review", "ws-sessions", "ws-orchestrate", "asd-ste100",
-        "visual-explainer", "engineering-standards"
+        "visual-explainer", "engineering-standards", "verify-template"
       ] | map({
         candidateId: ("cand-" + .), id: ., source: "claude",
         canonicalPath: ($root + "/" + .)

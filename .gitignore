@@ -9,3 +9,9 @@ nvim/.claude/
 
 # Private skills: name them private-<name>; kept local, never pushed (public repo)
 .claude/skills/private-*/
+
+# Internal work data (public repo): copy these by hand to a new Mac
+.claude/skills/.trash/
+.claude/skills/ratel-customer-investigation/
+.claude/skills/ratel-org-migration/
+.claude/skills/slack-work-log/threads.md
