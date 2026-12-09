@@ -61,6 +61,7 @@ esac'
 #   ctrlc   send SIGINT to the bootstrap, as Ctrl+C in the terminal does, and fail
 #   <text>  print "[ERROR] <text>" to stderr and fail
 fake "$LIB" op '
+printf "OP_BIOMETRIC_UNLOCK_ENABLED=%s\n" "${OP_BIOMETRIC_UNLOCK_ENABLED:-unset}" >> "$HOME/state/op.env"
 if [ "$1 $2" = "account list" ]; then cat "$HOME/state/op.accounts" 2>/dev/null; exit 0; fi
 count=$(( $(cat "$HOME/state/op.count" 2>/dev/null || echo 0) + 1 ))
 echo "$count" > "$HOME/state/op.count"
@@ -142,6 +143,7 @@ assert_contains "$OUT" "[ERROR] 2026/12/09 10:00:00 authorization timeout" "step
 assert_contains "$OUT" "Hint: click Authorize" "step 4 shows the hint for an authorization timeout"
 assert_contains "$OUT" "Press Enter to try again, or Ctrl+C to skip this step." "step 4 asks for Enter after a failure"
 assert_contains "$OUT" "1Password: signed in." "step 4 reports the sign-in"
+assert_eq "$(sort -u "$TMP/home/state/op.env")" "OP_BIOMETRIC_UNLOCK_ENABLED=true" "step 4 runs op with the app integration on (OP_BIOMETRIC_UNLOCK_ENABLED=true)"
 assert_contains "$(calls op)" "vault list --account my.1password.com" "step 4 checks the my.1password.com account"
 assert_contains "$OUT" "Integrate with 1Password CLI" "step 4 tells the user to turn on the CLI integration"
 assert_contains "$(calls open)" "1Password.app" "step 4 opens 1Password"
@@ -232,6 +234,11 @@ assert_contains "$OUT" "Skipped: 1Password sign-in." "no input skips the step"
 run_1password_case "no account found for filter my.1password.com" $'{"url": "my.1password.eu"}\n{"url": "team.1password.com"}'
 assert_contains "$OUT" 'Hint: run `op account list` and check the sign-in address (my.1password.com).' "the hint tells the user to check the account address"
 assert_eq "$(print -r -- "$OUT" | grep -c SECRET)" 0 "the 1Password step prints no secret"
+
+run_1password_case "No accounts configured for use with 1Password CLI."
+assert_contains "$OUT" "Hint: macOS 27 can block the terminal from 1Password's data." "the hint explains the macOS 27 block for no accounts configured"
+assert_contains "$OUT" "tccutil reset SystemPolicyAppData com.apple.Terminal" "the hint gives the tccutil command"
+assert_contains "$OUT" "Data shared by 1Password" "the hint names the System Settings item"
 
 echo "bootstrap: one account with another address counts as signed in"
 run_1password_case $'no account found for filter my.1password.com\nok' '{"url": "my.1password.eu"}'

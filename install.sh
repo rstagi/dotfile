@@ -30,6 +30,8 @@ MCP_SERVERS=(
 # Config links that --check reads: "<path in ~/dotfile>|<link path in ~>".
 CONFIG_LINKS=(".zshrc|.zshrc" ".gitconfig|.gitconfig" "nvim|.config/nvim" "CLAUDE_GLOBAL.md|.claude/CLAUDE.md" ".claude/skills|.claude/skills" "AGENTS_GLOBAL.md|.codex/AGENTS.md")
 OP_ACCOUNT="my.1password.com"
+# op reads the MCP keys (configure_mcp_servers) and checks the sign-in (--check) through the 1Password app integration.
+export OP_BIOMETRIC_UNLOCK_ENABLED=true
 REQUESTED_PACKAGES=()
 INTERACTIVE_MODE=true
 DRY_RUN=false

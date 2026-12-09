@@ -13,6 +13,8 @@ HOMEBREW_INSTALL_URL="https://raw.githubusercontent.com/Homebrew/install/HEAD/in
 CLAUDE_INSTALL_URL="https://claude.ai/install.sh"
 BREW_BIN="${BREW_BIN:-/opt/homebrew/bin/brew}"
 OP_ACCOUNT="my.1password.com"
+# Turn on the 1Password app integration for each op call. Without it, op can report "No accounts configured".
+export OP_BIOMETRIC_UNLOCK_ENABLED=true
 ONEPASSWORD_APP="${ONEPASSWORD_APP:-/Applications/1Password.app}"
 BELUGA_APP="${BELUGA_APP:-/Applications/Beluga.app}"
 # The beluga CLI wrapper. The app writes it on a working Mac. On a new Mac it can be missing.
@@ -365,6 +367,12 @@ explain_op_error() {
   case "$line" in
     *"authorization timeout"* | *"authorization prompt dismissed"*)
       echo "Hint: click Authorize in the 1Password window that asks about this terminal." ;;
+    *"No accounts configured"*)
+      echo "Hint: macOS 27 can block the terminal from 1Password's data. Run"
+      echo "  tccutil reset SystemPolicyAppData com.apple.Terminal"
+      echo "(or the bundle id of your terminal), quit and reopen the terminal, run the bootstrap again, and click Allow"
+      echo "when macOS asks. Or search System Settings for \"Data shared by 1Password\" and turn it on for your terminal."
+      echo "Hint: also check that 1Password > Settings > Developer > \"Integrate with 1Password CLI\" is on." ;;
     *"connecting to desktop app"* | *"integration"*)
       echo "Hint: open 1Password > Settings > Developer and turn on \"Integrate with 1Password CLI\"." ;;
     *"account"*"not found"* | *"no account found"* | *"found no accounts"*)

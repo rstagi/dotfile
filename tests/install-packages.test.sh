@@ -81,6 +81,7 @@ if [ "$1" = vault ]; then
   [ -f "$HOME/op.signedin" ]
   exit
 fi
+printf 'OP_BIOMETRIC_UNLOCK_ENABLED=%s\n' "${OP_BIOMETRIC_UNLOCK_ENABLED:-unset}" >> "$HOME/op.env"
 item="$(printf '%s' "$2" | sed 's#^op://Remote Agents/##; s#/credential$##; s# #-#g')"
 printf '%s %s\n' "$1" "$item" >> "$HOME/op.calls"
 grep -qxF "$item" "$HOME/op.missing" 2>/dev/null && exit 1
@@ -407,6 +408,7 @@ codex_config="$(<"$TMP/home/.codex/config.toml")"
 assert_contains "$codex_config" $'[mcp_servers.context7]\ncommand = "npx"\nargs = ["-y", "@upstash/context7-mcp", "--api-key", "SECRET-Context7-API-Key"]' "Codex gets the context7 command"
 assert_contains "$codex_config" $'[mcp_servers.parallel-search]\nurl = "https://search.parallel.ai/mcp"\nhttp_headers = { Authorization = "Bearer SECRET-Parallel-API-Key" }' "Codex gets the parallel-search header"
 assert_contains "$codex_config" $'[mcp_servers.datadog]\nurl = "https://mcp.datadoghq.eu/v1/mcp?toolsets=all"\n' "Codex gets the datadog url"
+assert_eq "$(sort -u "$TMP/home/op.env")" "OP_BIOMETRIC_UNLOCK_ENABLED=true" "the MCP step reads the keys with the 1Password app integration on"
 assert_eq "$(cat "$TMP/out" "$TMP/err" | grep -c SECRET)" 0 "no key shows in the output"
 assert_contains "$(<"$TMP/out")" "Sign in to the OAuth MCP servers on this Mac: notion granola posthog ratel datadog slack vibeflow" "the step lists the OAuth servers"
 before="$(tree_snapshot)"
