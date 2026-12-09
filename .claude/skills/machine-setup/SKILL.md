@@ -10,7 +10,7 @@ description: >-
 
 # Machine setup (stage 2)
 
-`bootstrap.sh` (stage 1) installed the command-line tools, Homebrew, this repository in `~/dotfile`, 1Password, Claude Code and Beluga. It started this chat. Your task is the remaining setup of this Mac.
+`bootstrap.sh` (stage 1) installed the command-line tools, Homebrew, this repository in `~/dotfile`, 1Password, Claude Code and Beluga. It wrote the `~/.local/bin/beluga` wrapper, added `~/.local/bin` to PATH in `~/.zprofile` and turned on the Beluga listener for external agents (`beluga mcp on`). It started this chat. Your task is the remaining setup of this Mac.
 
 Work in `~/dotfile`. Run each command from that folder.
 

@@ -39,8 +39,12 @@ if [ "$1" = clone ]; then
 fi'
 fake "$FAKE" open "
 case \"\$*\" in
-  *Beluga*) mkdir -p \"\$HOME/.local/bin\" && cp '$LIB/beluga' \"\$HOME/.local/bin/beluga\" && touch \"\$HOME/state/beluga.running\" ;;
+  *Beluga*) mkdir -p \"\$BELUGA_APP/Contents/MacOS\" && cp '$LIB/node' \"\$BELUGA_APP/Contents/MacOS/node\" && touch \"\$HOME/state/beluga.running\" ;;
 esac"
+# The node of Beluga.app runs the beluga CLI: "node <cli.js> <argument...>". The first run of the app makes it.
+# The app does not write ~/.local/bin/beluga here: on a new Mac that wrapper can be missing.
+fake "$LIB" node "shift
+exec '$LIB/beluga' \"\$@\""
 fake "$LIB" brew '[ "$1" = shellenv ] && printf "export PATH=\"%s:\$PATH\"\n" "$(dirname "$0")"'
 fake "$LIB" claude '
 case "$1 $2" in
@@ -72,7 +76,13 @@ case "$1 $2" in
   "status --json") if [ -f "$HOME/state/beluga.running" ]; then echo "{\"running\": true}"; else echo "{\"running\": false}"; exit 1; fi ;;
   "project list") cat "$HOME/state/beluga.projects" 2>/dev/null ;;
   "project add") printf "%-20s %s  (0 worktrees)\n" "$(basename "$3")" "$(printf "%s" "$3" | sed "s|^$HOME|~|")" >> "$HOME/state/beluga.projects" ;;
-  "chat start") printf "%s\n" "$4" > "$HOME/state/chat.message"; echo "chat-123" ;;
+  "mcp status") if [ -f "$HOME/state/beluga.mcp" ]; then echo "External agents: on, at http://127.0.0.1:7778/mcp"; else echo "External agents: off"; fi ;;
+  "mcp on") [ -f "$HOME/state/beluga.mcpbroken" ] || touch "$HOME/state/beluga.mcp"; echo "External agents: on, at http://127.0.0.1:7778/mcp" ;;
+  "chat start")
+    if [ ! -f "$HOME/state/beluga.mcp" ] || [ -f "$HOME/state/beluga.chatnolisten" ]; then
+      echo "Beluga is not listening for agents. Run: beluga mcp on" >&2; exit 1
+    fi
+    printf "%s\n" "$4" > "$HOME/state/chat.message"; echo "chat-123" ;;
 esac'
 
 # reset_home — make a new empty sandbox HOME: a fresh Mac.
@@ -140,6 +150,13 @@ assert_contains "$(calls claude)" "auth login" "step 5 starts the Claude sign-in
 assert_contains "$(calls open)" "Beluga.app" "step 6 opens Beluga"
 assert_contains "$OUT" "Open Anyway" "step 6 tells the user what to do when macOS blocks Beluga"
 assert_contains "$(calls beluga)" "project add $TMP/home/dotfile" "step 7 adds the dotfile project"
+assert_eq "$(cat "$TMP/home/.local/bin/beluga")" '#!/bin/sh
+# Beluga CLI: runs the copy bundled in Beluga.app with the app'"'"'s own node.
+APP="'"$TMP/home/Applications/Beluga.app"'/Contents"
+exec "$APP/MacOS/node" "$APP/Resources/daemon/dist/cli.js" "$@"' "step 6 writes the beluga wrapper when it is missing"
+assert_eq "$(stat -f %Lp "$TMP/home/.local/bin/beluga")" 755 "step 6 makes the wrapper executable (755)"
+assert_eq "$(grep -cxF 'export PATH="$HOME/.local/bin:$PATH"' "$TMP/home/.zprofile")" 1 "step 6 adds ~/.local/bin to PATH in ~/.zprofile"
+assert_eq "$(calls beluga | grep -E '^(mcp on|chat start)' | cut -d' ' -f1,2)" $'mcp on\nchat start' "step 8 turns on the external-agent listener, then starts the chat"
 assert_contains "$(calls beluga)" "chat start dotfile " "step 8 starts a chat in the dotfile project"
 assert_contains "$(cat "$TMP/home/state/chat.message")" "machine-setup" "step 8 tells the agent to use the machine-setup skill"
 assert_contains "$OUT" "chat-123" "step 8 prints the chat id"
@@ -156,6 +173,8 @@ assert_eq "$(calls xcode-select | grep -c install)" 0 "the second run does not i
 assert_eq "$(calls claude | grep -c 'auth login')" 0 "the second run does not start the Claude sign-in"
 assert_eq "$(calls beluga | grep -cE 'project add|chat start')" 0 "the second run adds no project and starts no chat"
 assert_eq "$(grep -c 'brew shellenv' "$TMP/home/.zprofile")" 1 "the second run does not add brew shellenv again"
+assert_eq "$(grep -cF '.local/bin' "$TMP/home/.zprofile")" 1 "the second run does not add the ~/.local/bin line again"
+assert_eq "$(calls beluga | grep -c '^mcp on')" 0 "the second run does not run beluga mcp on"
 assert_contains "$OUT" "chat-123" "the second run prints the chat id of the first run"
 
 echo "bootstrap: claude auth login gets the real terminal device, never /dev/tty"
@@ -219,6 +238,39 @@ run_1password_case $'no account found for filter my.1password.com\nok' '{"url": 
 assert_exit "$RC" 0 "the bootstrap succeeds"
 assert_contains "$OUT" "1Password: signed in." "op vault list with no --account is accepted for one account"
 assert_eq "$(print -r -- "$OUT" | grep -c 'Press Enter')" 0 "no retry question when the one account works"
+
+echo "bootstrap: the beluga wrapper and the external-agent listener"
+# A user wrapper stays as it is.
+reset_home
+mkdir -p "$TMP/home/.local/bin"
+printf '#!/bin/sh\n# user wrapper\nexec %s "$@"\n' "$LIB/beluga" > "$TMP/home/.local/bin/beluga"
+chmod +x "$TMP/home/.local/bin/beluga"
+before="$(cat "$TMP/home/.local/bin/beluga")"
+run_bootstrap
+assert_exit "$RC" 0 "the bootstrap succeeds with a user wrapper"
+assert_eq "$(cat "$TMP/home/.local/bin/beluga")" "$before" "step 6 keeps a beluga wrapper that exists"
+# The listener is on already: no mcp on, the chat starts.
+rm -f "$TMP/home/.config/dotfile/setup-chat-id"
+reset_calls
+run_bootstrap
+assert_exit "$RC" 0 "the bootstrap succeeds when the listener is on"
+assert_eq "$(calls beluga | grep -c '^mcp on')" 0 "step 8 does not run mcp on when the listener is on"
+assert_contains "$(calls beluga)" "chat start dotfile " "step 8 starts the chat when the listener is on"
+# mcp on does not turn the listener on: stop with the output and the command to run by hand.
+rm -f "$TMP/home/.config/dotfile/setup-chat-id" "$TMP/home/state/beluga.mcp"
+touch "$TMP/home/state/beluga.mcpbroken"
+run_bootstrap
+assert_exit "$RC" 1 "the bootstrap stops when the listener stays off"
+assert_contains "$OUT" "External agents: off" "step 8 shows the mcp status output"
+assert_contains "$OUT" "$TMP/home/.local/bin/beluga mcp on" "step 8 gives the full command to run by hand"
+rm -f "$TMP/home/state/beluga.mcpbroken"
+# chat start still asks for mcp on: print the hint with the full wrapper path.
+touch "$TMP/home/state/beluga.chatnolisten"
+run_bootstrap
+assert_exit "$RC" 1 "the bootstrap stops when chat start fails"
+assert_contains "$OUT" "Beluga is not listening for agents. Run: beluga mcp on" "step 8 shows the chat start error"
+assert_contains "$OUT" "Run $TMP/home/.local/bin/beluga mcp on, then run the bootstrap again." "step 8 prints the mcp on hint with the full wrapper path"
+rm -f "$TMP/home/state/beluga.chatnolisten"
 
 echo "bootstrap: --skip-1password skips the 1Password step"
 reset_home
