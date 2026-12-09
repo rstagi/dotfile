@@ -67,7 +67,7 @@ The full install runs `brew bundle` on the [Brewfile](Brewfile), then the config
 - `1password`: 1Password and its CLI (`1password`, `1password-cli` casks)
 - `tailscale`: Tailscale (`tailscale-app` cask), MagicDNS off
 - `claude-code`: Claude Code CLI (official install script)
-- `claude-config`: Claude, Codex and Grok agent config, shared skills, and the MCP servers of `MCP_SERVERS` in `install.sh` for Claude Code and Codex. Key servers read their key from 1Password. OAuth servers need a sign-in on each Mac
+- `claude-config`: Claude, Codex and Grok agent config, shared skills, and the MCP servers of `MCP_SERVERS` in `install.sh` for Claude Code and Codex. Key servers read their key from 1Password. OAuth servers need a sign-in on each Mac. It also clones the private repo [rstagi/dotfile-private](https://github.com/rstagi/dotfile-private) to `~/dotfile-private` with `gh` (run `gh auth login` first) and links its `skills/<name>` folders to `.claude/skills/<name>` and `data/slack-work-log/threads.md` to `.claude/skills/slack-work-log/threads.md`. A different folder in the way goes to a `<path>.bak.<timestamp>` backup. When gh is missing or not signed in, it prints `skipped private skills: <reason>` and does the rest
 - `grok`: Grok Build CLI (official install script)
 - `beluga`: Beluga app from the latest [GitHub release](https://github.com/beluga-labs/beluga/releases) (no cask)
 
@@ -92,6 +92,10 @@ There are some packages to be configured manually.
 ### .zshrc extensions
 
 The `.zshrc` file after the installation checks if a `~/.zshrc_ext` file exists and, if so, it sources it. This is useful to add some custom configurations that are not present in the main file.
+
+### Private skills
+
+The private skills (`ratel-customer-investigation`, `ratel-org-migration`, `private-*`) and the `slack-work-log` thread list are in the private repo [rstagi/dotfile-private](https://github.com/rstagi/dotfile-private). Run `gh auth login` before `./install.sh claude-config`: it clones the repo to `~/dotfile-private` and links the files. Edit them in `~/dotfile-private`, then commit and push there. `./install.sh --check` prints one line for the repo and one line for each private skill.
 
 ### Raycast
 

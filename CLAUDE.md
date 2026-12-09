@@ -65,6 +65,7 @@ install-agent-skills.sh Shares loop-do + assess, pr-review, asd-ste100 + visual-
 .zshrc                  Main shell config, sources extensions
 .zshrc_*_ext            Modular configs (git, python, node, terraform, docker, gcloud, vim, claude)
 ~/.zshrc_ext            User's local overrides (created by install.sh, not in repo)
+~/dotfile-private        Private repo rstagi/dotfile-private: skills/<name> and data/slack-work-log/threads.md. claude-config clones it with gh and links them into .claude/skills (git-ignored here)
 ```
 
 **Extension system:** install.sh adds each `source ~/dotfile/.zshrc_<tool>_ext` line to `~/.zshrc_ext` with `append_line`. `append_line` skips a line that is already in the file. Main `.zshrc` sources that file if it exists.

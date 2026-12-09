@@ -7,11 +7,13 @@ nvim/.claude/
 .claude/skills/browseros-neo/
 .DS_Store
 
-# Private skills: name them private-<name>; kept local, never pushed (public repo)
-.claude/skills/private-*/
-
-# Internal work data (public repo): copy these by hand to a new Mac
-.claude/skills/.trash/
-.claude/skills/ratel-customer-investigation/
-.claude/skills/ratel-org-migration/
+# Private skills and work data: they live in rstagi/dotfile-private (~/dotfile-private).
+# install.sh claude-config links them here. No trailing slash: a pattern with "/" does not match a link.
+.claude/skills/private-*
+.claude/skills/ratel-customer-investigation
+.claude/skills/ratel-org-migration
 .claude/skills/slack-work-log/threads.md
+# Backups that replace_with_link makes when a different folder or file is in the way
+.claude/skills/*.bak.*
+.claude/skills/slack-work-log/threads.md.bak.*
+.claude/skills/.trash/

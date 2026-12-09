@@ -28,8 +28,9 @@ Work in `~/dotfile`. Run each command from that folder.
 2. Install each missing package. Run one package at a time: `./install.sh <package>`. Use this order:
    1. The Brewfile entries (`missing brewfile <name>`).
    2. The configured packages (`missing package <name>`), in the order of `--check`. Do not install `claude-config` in this step.
-   3. `claude-config` last. It reads the MCP keys from 1Password (account `my.1password.com`, vault "Remote Agents"). Before you start it, run `OP_BIOMETRIC_UNLOCK_ENABLED=true op vault list --account my.1password.com > /dev/null`. This variable turns on the 1Password app integration for op. If that command fails, ask the user to sign in to 1Password (see "Ask the user").
-   4. If op reports "No accounts configured", macOS 27 can block the terminal from the data of 1Password. Tell the user to do these steps:
+   3. `claude-config` last. It clones the private repository `rstagi/dotfile-private` to `~/dotfile-private` with `gh`. Then it links the private skills into `~/dotfile/.claude/skills`. Before you start it, run `gh auth status`. If that command fails, ask the user to run `gh auth login` in a Beluga terminal (see "Ask the user"). Then run `gh auth status` again.
+   4. `claude-config` also reads the MCP keys from 1Password (account `my.1password.com`, vault "Remote Agents"). Before you start it, run `OP_BIOMETRIC_UNLOCK_ENABLED=true op vault list --account my.1password.com > /dev/null`. This variable turns on the 1Password app integration for op. If that command fails, ask the user to sign in to 1Password (see "Ask the user").
+   5. If op reports "No accounts configured", macOS 27 can block the terminal from the data of 1Password. Tell the user to do these steps:
       1. Run `tccutil reset SystemPolicyAppData com.apple.Terminal`. For a different terminal, use the bundle id of that terminal.
       2. Quit the terminal. Open it again.
       3. Run the op command again. Click Allow when macOS asks.
@@ -55,7 +56,7 @@ Work in `~/dotfile`. Run each command from that folder.
 Ask the user only for these items. Use one short message for each item. Tell the user the exact action.
 
 1. **A password (sudo).** You cannot type a password. Tell the user the command. Tell the user to run it in a Beluga terminal. Then wait for the user and continue.
-2. **A sign-in to an app.** Examples: 1Password, Tailscale (`open -a Tailscale && tailscale login`), Google Cloud (`gcloud auth login --update-adc --enable-gdrive-access && gcloud auth application-default login`), Slack, Granola.
+2. **A sign-in to an app.** Examples: GitHub CLI (`gh auth login`, before `claude-config`), 1Password, Tailscale (`open -a Tailscale && tailscale login`), Google Cloud (`gcloud auth login --update-adc --enable-gdrive-access && gcloud auth application-default login`), Slack, Granola.
 3. **A sign-in to an OAuth MCP server.** There are 7 OAuth servers: `notion`, `granola`, `posthog`, `ratel`, `datadog`, `slack`, `vibeflow`. Tell the user to sign in to each server:
    - In Claude Code: run `/mcp`, then select each server and sign in.
    - In Codex: run `codex mcp login <name>` for each server.
@@ -90,10 +91,8 @@ These files are not in git. Tell the user to copy each file from the old Mac:
 
 - `~/.zshrc_ext`
 - `~/.claude/settings.json`
-- `~/dotfile/.claude/skills/ratel-customer-investigation/`
-- `~/dotfile/.claude/skills/ratel-org-migration/`
-- `~/dotfile/.claude/skills/slack-work-log/threads.md`
-- `~/dotfile/.claude/skills/private-*/`
+
+The private skills and the `slack-work-log` thread list are in `rstagi/dotfile-private`. `./install.sh claude-config` links them. The user does not copy them. Check them with `./install.sh --check`: each `private-repo` and `private-skill` line must be `ok`.
 
 ## Final summary
 

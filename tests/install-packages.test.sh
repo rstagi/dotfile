@@ -47,7 +47,7 @@ exit 0
 EOF
 chmod +x "$TMP/fake/brew" "$TMP/fake/git"
 # Each fake below only logs its arguments. Host chsh, curl, hdiutil and xattr change the user session or the system.
-for name in chsh curl hdiutil xattr node npm nvm pyenv terraform gcloud gh codex; do
+for name in chsh curl hdiutil xattr node npm nvm pyenv terraform gcloud codex; do
   printf '#!/bin/sh\nprintf "%%s\\n" "$*" >> "$HOME/%s.calls"\n' "$name" > "$TMP/fake/$name"
   chmod +x "$TMP/fake/$name"
 done
@@ -87,9 +87,23 @@ printf '%s %s\n' "$1" "$item" >> "$HOME/op.calls"
 grep -qxF "$item" "$HOME/op.missing" 2>/dev/null && exit 1
 printf 'SECRET-%s\n' "$item"
 EOF
-chmod +x "$TMP/fake/claude" "$TMP/fake/op"
+# The fake gh is signed in when $HOME/gh.signedin exists. "gh repo clone <repo> <dir>" makes a private repo
+# with two skills and the slack-work-log thread list.
+cat > "$TMP/fake/gh" <<'EOF'
+#!/bin/sh
+printf '%s\n' "$*" >> "$HOME/gh.calls"
+case "$1 $2" in
+  "auth status") [ -f "$HOME/gh.signedin" ] ;;
+  "repo clone")
+    mkdir -p "$4/skills/ratel-org-migration" "$4/skills/private-onboard-person" "$4/data/slack-work-log"
+    echo "# ratel-org-migration" > "$4/skills/ratel-org-migration/SKILL.md"
+    echo "# private-onboard-person" > "$4/skills/private-onboard-person/SKILL.md"
+    echo "# threads" > "$4/data/slack-work-log/threads.md" ;;
+esac
+EOF
+chmod +x "$TMP/fake/claude" "$TMP/fake/op" "$TMP/fake/gh"
 # Stop the test when a host command comes before its fake on PATH.
-for name in chsh curl hdiutil xattr op claude codex; do
+for name in chsh curl hdiutil xattr op claude codex gh git; do
   found="$(env -i PATH="$TMP/fake:$SYSTEM_PATH" /bin/bash -c "command -v $name")"
   [[ "$found" == "$TMP/fake/$name" ]] || { print -u2 "The fake $name must be first on PATH. Found: $found"; exit 1; }
 done
@@ -464,6 +478,33 @@ env -i HOME="$TMP/home" PATH="$TMP/fake:$SYSTEM_PATH" /bin/bash "$ROOT/install.s
 assert_exit "$?" 0 "the install exits 0 when each package is ok"
 assert_contains "$(<"$TMP/out")" $'\nok tmux' "the summary has one line for the package"
 
+echo "install: claude-config links the private skills of rstagi/dotfile-private"
+skills="$TMP/home/dotfile/.claude/skills"
+reset_home
+reset_calls
+: > "$TMP/home/gh.signedin"
+# A different folder is in the way: the first run moves it to a backup.
+mkdir -p "$skills/ratel-org-migration" "$skills/slack-work-log"
+print -r -- "# old copy" > "$skills/ratel-org-migration/SKILL.md"
+assert_idempotent "claude-config with the private repo" run_step 'install_package claude-config'
+assert_eq "$(calls gh | grep '^repo clone')" "repo clone rstagi/dotfile-private $TMP/home/dotfile-private" "the first run clones the private repo with gh"
+assert_eq "$(calls git | grep -c 'pull --ff-only')" 1 "the second run pulls the private repo"
+assert_eq "$(readlink "$skills/ratel-org-migration")" "$TMP/home/dotfile-private/skills/ratel-org-migration" "claude-config links each private skill"
+assert_eq "$(readlink "$skills/private-onboard-person")" "$TMP/home/dotfile-private/skills/private-onboard-person" "claude-config reads the skill names from the private repo"
+assert_eq "$(readlink "$skills/slack-work-log/threads.md")" "$TMP/home/dotfile-private/data/slack-work-log/threads.md" "claude-config links the slack-work-log thread list"
+assert_eq "$(cat "$skills"/ratel-org-migration.bak.*/SKILL.md(N) < /dev/null)" "# old copy" "claude-config moves a different skill folder to a backup"
+check_lines="$(env -i HOME="$TMP/home" PATH="$TMP/fake:$SYSTEM_PATH" /bin/bash "$ROOT/install.sh" --check 2>/dev/null < /dev/null | grep private)"
+assert_eq "$check_lines" $'ok private-repo ~/dotfile-private\nok private-skill private-onboard-person\nok private-skill ratel-org-migration\nok private-skill slack-work-log/threads.md' "--check prints the private repo and each private skill"
+# gh is not signed in: skip the private skills, finish the rest of the step.
+reset_home
+reset_calls
+run_step 'install_package claude-config'
+assert_exit "$RC" 0 "claude-config succeeds when gh is not signed in"
+assert_contains "$(<"$TMP/out")" "skipped private skills: gh is not signed in. Run gh auth login" "claude-config prints the skip line with the fix"
+assert_eq "$(calls gh | grep -c 'repo clone')" 0 "claude-config does not clone when gh is not signed in"
+assert_contains "$(<"$TMP/out")" "Agent config installed" "claude-config continues after the skip"
+assert_contains "$(env -i HOME="$TMP/home" PATH="$TMP/fake:$SYSTEM_PATH" /bin/bash "$ROOT/install.sh" --check 2>/dev/null < /dev/null)"$'\n' $'\nmissing private-repo ~/dotfile-private\n' "--check reports the missing private repo"
+
 echo "install: --check reports the missing items and changes nothing"
 # check_install — run install.sh --check in the sandbox HOME. Sets RC.
 check_install() {
@@ -501,6 +542,8 @@ ln -s "$home/dotfile/AGENTS_GLOBAL.md" "$home/.codex/AGENTS.md"
 print -r -- "$MCP_NAMES" > "$home/claude.mcp"
 for name in ${(f)MCP_NAMES}; do printf '[mcp_servers.%s]\n' "$name"; done > "$home/.codex/config.toml"
 : > "$home/op.signedin"
+mkdir -p "$home/dotfile-private/skills/private-x"
+ln -s "$home/dotfile-private/skills/private-x" "$home/dotfile/.claude/skills/private-x"
 printf '#!/bin/sh\n' > "$home/.local/bin/grok" && chmod +x "$home/.local/bin/grok"
 check_install
 assert_exit "$RC" 0 "--check exits 0 when each item is present"

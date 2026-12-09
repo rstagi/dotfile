@@ -30,6 +30,9 @@ MCP_SERVERS=(
 # Config links that --check reads: "<path in ~/dotfile>|<link path in ~>".
 CONFIG_LINKS=(".zshrc|.zshrc" ".gitconfig|.gitconfig" "nvim|.config/nvim" "CLAUDE_GLOBAL.md|.claude/CLAUDE.md" ".claude/skills|.claude/skills" "AGENTS_GLOBAL.md|.codex/AGENTS.md")
 OP_ACCOUNT="my.1password.com"
+# Private skills and work data (not in this public repo). claude-config clones the repo with gh and links its files.
+PRIVATE_REPO="rstagi/dotfile-private"
+PRIVATE_DIR="$HOME/dotfile-private"
 # op reads the MCP keys (configure_mcp_servers) and checks the sign-in (--check) through the 1Password app integration.
 export OP_BIOMETRIC_UNLOCK_ENABLED=true
 REQUESTED_PACKAGES=()
@@ -228,7 +231,24 @@ check_install() {
     check_item mcp-codex "$name" grep -qxF "[mcp_servers.$name]" "$codex_config"
   done
   check_item 1password signed-in op vault list --account "$OP_ACCOUNT"
+  check_private_skills
   [ "$CHECK_MISSING" = false ]
+}
+
+# check_private_skills — print one line for the private repo and one line for each of its linked skills.
+check_private_skills() {
+  local skill skills_dir="$HOME/dotfile/.claude/skills"
+  # shellcheck disable=SC2088 # The label shows ~ on purpose.
+  check_item private-repo "~/dotfile-private" test -d "$PRIVATE_DIR"
+  [ -d "$PRIVATE_DIR" ] || return 0
+  for skill in "$PRIVATE_DIR"/skills/*/; do
+    [ -d "$skill" ] || continue
+    skill="${skill%/}"
+    check_item private-skill "${skill##*/}" test "$skills_dir/${skill##*/}" -ef "$skill"
+  done
+  if [ -f "$PRIVATE_DIR/data/slack-work-log/threads.md" ]; then
+    check_item private-skill slack-work-log/threads.md test "$skills_dir/slack-work-log/threads.md" -ef "$PRIVATE_DIR/data/slack-work-log/threads.md"
+  fi
 }
 
 # check_item <group> <item> <command...> — print "ok <group> <item>" when the command succeeds, else "missing <group> <item>".
@@ -819,6 +839,7 @@ install_claude_config() {
     mkdir -p ~/.claude
     replace_with_link "$HOME/dotfile/.claude/agents" "$HOME/.claude/agents" || return 1
     replace_with_link "$HOME/dotfile/.claude/skills" "$HOME/.claude/skills" || return 1
+    sync_private_skills
     append_line "source $HOME/dotfile/.zshrc_claude_ext" "$HOME/.zshrc_ext"
 
     # Symlink global instruction files from dotfile repo
@@ -867,6 +888,37 @@ install_claude_config() {
   fi
 }
 
+# sync_private_skills — clone rstagi/dotfile-private (or pull it), then link each skills/<name> folder to
+# ~/dotfile/.claude/skills/<name> and data/slack-work-log/threads.md into the slack-work-log skill.
+# Never fail claude-config: print "skipped private skills: <reason>" with the fix and continue.
+sync_private_skills() {
+  local skills_dir="$HOME/dotfile/.claude/skills" skill reason=""
+  if [ -d "$PRIVATE_DIR" ]; then
+    GIT_TERMINAL_PROMPT=0 git -C "$PRIVATE_DIR" pull --ff-only -q < /dev/null ||
+      echo "Warning: git pull in $PRIVATE_DIR failed. The installer links the files that are there." >&2
+  elif ! command -v gh > /dev/null; then
+    reason="gh is missing. Run ./install.sh gh, then gh auth login, then ./install.sh claude-config"
+  elif ! gh auth status > /dev/null 2>&1 < /dev/null; then
+    reason="gh is not signed in. Run gh auth login, then ./install.sh claude-config"
+  elif ! GIT_TERMINAL_PROMPT=0 gh repo clone "$PRIVATE_REPO" "$PRIVATE_DIR" < /dev/null; then
+    reason="gh repo clone $PRIVATE_REPO failed. Check gh auth status and your access to the repo, then ./install.sh claude-config"
+  fi
+  if [ -n "$reason" ]; then
+    echo "skipped private skills: $reason"
+    PACKAGE_SKIP_REASON="${PACKAGE_SKIP_REASON:+$PACKAGE_SKIP_REASON; }private skills: $reason"
+    return 0
+  fi
+  for skill in "$PRIVATE_DIR"/skills/*/; do
+    [ -d "$skill" ] || continue
+    skill="${skill%/}"
+    replace_with_link "$skill" "$skills_dir/${skill##*/}"
+  done
+  if [ -f "$PRIVATE_DIR/data/slack-work-log/threads.md" ]; then
+    mkdir -p "$skills_dir/slack-work-log"
+    replace_with_link "$PRIVATE_DIR/data/slack-work-log/threads.md" "$skills_dir/slack-work-log/threads.md"
+  fi
+}
+
 # configure_mcp_servers — add each server of MCP_SERVERS to Claude Code and Codex.
 # Skip a server that the agent already has. Skip a key server with no key and print a warning.
 # Never print a key.
@@ -906,7 +958,7 @@ configure_mcp_servers() {
   done
   echo "Sign in to the OAuth MCP servers on this Mac: ${oauth_servers[*]} (Claude Code: /mcp; Codex: codex mcp login <name>)"
   if [ "${#keyless_servers[@]}" -gt 0 ]; then
-    PACKAGE_SKIP_REASON="no key for MCP ${keyless_servers[*]}: sign in to 1Password ($OP_ACCOUNT), then ./install.sh claude-config"
+    PACKAGE_SKIP_REASON="${PACKAGE_SKIP_REASON:+$PACKAGE_SKIP_REASON; }no key for MCP ${keyless_servers[*]}: sign in to 1Password ($OP_ACCOUNT), then ./install.sh claude-config"
   fi
 }
 
