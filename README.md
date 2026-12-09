@@ -18,6 +18,7 @@ What you do during stage 1:
 - Click Install in the command-line tools dialog.
 - Type your Mac password one time (Homebrew).
 - Sign in to 1Password and turn on Settings › Developer › "Integrate with 1Password CLI" (optional: the SSH agent). Click Authorize when 1Password asks about the terminal. If the check fails, the script shows the op error and a hint. Press Enter to try again or Ctrl+C to skip.
+  - macOS 27: when op reports "No accounts configured", macOS can block the terminal from 1Password's data. Run `tccutil reset SystemPolicyAppData com.apple.Terminal` (or the bundle id of your terminal), quit and reopen the terminal, run the bootstrap again and click Allow when macOS asks. Or search System Settings for "Data shared by 1Password" and turn it on for your terminal. The bootstrap, `install.sh` and `.zshrc` set `OP_BIOMETRIC_UNLOCK_ENABLED=true`, which turns on the app integration for op.
 - Sign in to Claude in the browser.
 - Click Open Anyway if macOS blocks Beluga, and finish the first run of Beluga.
 - Click Allow when Beluga asks to allow "Beluga CLI". Then follow the chat in Beluga.

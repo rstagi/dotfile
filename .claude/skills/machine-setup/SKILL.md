@@ -28,7 +28,13 @@ Work in `~/dotfile`. Run each command from that folder.
 2. Install each missing package. Run one package at a time: `./install.sh <package>`. Use this order:
    1. The Brewfile entries (`missing brewfile <name>`).
    2. The configured packages (`missing package <name>`), in the order of `--check`. Do not install `claude-config` in this step.
-   3. `claude-config` last. It reads the MCP keys from 1Password (account `my.1password.com`, vault "Remote Agents"). Before you start it, run `op vault list --account my.1password.com > /dev/null`. If that command fails, ask the user to sign in to 1Password (see "Ask the user").
+   3. `claude-config` last. It reads the MCP keys from 1Password (account `my.1password.com`, vault "Remote Agents"). Before you start it, run `OP_BIOMETRIC_UNLOCK_ENABLED=true op vault list --account my.1password.com > /dev/null`. This variable turns on the 1Password app integration for op. If that command fails, ask the user to sign in to 1Password (see "Ask the user").
+   4. If op reports "No accounts configured", macOS 27 can block the terminal from the data of 1Password. Tell the user to do these steps:
+      1. Run `tccutil reset SystemPolicyAppData com.apple.Terminal`. For a different terminal, use the bundle id of that terminal.
+      2. Quit the terminal. Open it again.
+      3. Run the op command again. Click Allow when macOS asks.
+
+      Another method: in System Settings, search for "Data shared by 1Password". Turn it on for the terminal.
 3. Read the last lines of each install. Each requested package has one line:
    - `ok <package>`: the install of the package succeeded.
    - `skipped <package>: <reason>`: the package needs the user. Do the step in the reason, or ask the user for it.

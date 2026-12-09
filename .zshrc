@@ -71,6 +71,9 @@ alias ...="cd ../.."
 # Add ~/bin to PATH
 export PATH="$HOME/bin:$PATH"
 
+# Let op use the 1Password app integration (Touch ID, no op signin)
+export OP_BIOMETRIC_UNLOCK_ENABLED=true
+
 # --- Completion System ---
 # Include cached completions (populated in background below)
 FPATH="$HOME/.zsh_completions:${FPATH}"
