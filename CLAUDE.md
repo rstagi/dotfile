@@ -53,6 +53,7 @@ zsh tests/visual-explainer.test.sh
 ```
 bootstrap.sh            Stage 1 for a new Mac (curl | bash): CLT, Homebrew, clone, 1Password, Claude Code, Beluga, setup chat
 .claude/skills/machine-setup/ Stage 2: the Beluga agent runs install.sh --check, installs the missing packages, fixes failures, asks the user only for passwords, sign-ins, macOS prompts
+assets/runcat/ratel/    Custom RunCat runner "ratel": 6 frames + runner.json. `./install.sh runcat` adds it to the RunCat container (App Store app)
 install.sh              Main installer: configured packages (zsh, gh, terraform, gcloud, OrbStack, Claude config, Beluga, ...), dependency resolution
 Brewfile                Plain apps and CLI tools. Full install runs `brew bundle`; `./install.sh <name>` installs one entry
 install-agent-skills.sh Shares loop-do + assess, pr-review, asd-ste100 + visual-explainer + engineering-standards + verify-template skills across Claude Code, Codex, and Ratel Local
