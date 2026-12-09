@@ -1,11 +1,10 @@
 #!/bin/zsh
-# Run every shell suite and the picker smoke test. Fail if any suite fails.
-# Check the launcher and picker syntax first.
-# Discard caller ws/color settings; each suite configures its own environment.
+# Run every shell suite. Fail if any suite fails.
+# Discard caller color settings; each suite configures its own environment.
 set -u
 for inherited in ${(k)parameters}; do
   case "$inherited" in
-    LOOP_*|WS_*|CLICOLOR*|FORCE_COLOR|NO_COLOR|TYPESAFE_API_KEY) unset "$inherited" ;;
+    CLICOLOR*|FORCE_COLOR|NO_COLOR|TYPESAFE_API_KEY) unset "$inherited" ;;
   esac
 done
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -13,13 +12,11 @@ ROOT="$(cd "$HERE/.." && pwd)"
 failed_suites=()
 # Every suite runs under a private HOME; the real agent hooks/config must stay byte-identical.
 TEST_HOME_DIR="$(mktemp -d)"
-ws_pid="" suite_pid=""
+suite_pid=""
 runner_cleanup() {
   trap '' INT TERM HUP
   [[ -z "$suite_pid" ]] || kill -TERM "$suite_pid" 2>/dev/null
-  [[ -z "$ws_pid" ]] || kill -TERM "$ws_pid" 2>/dev/null
   [[ -z "$suite_pid" ]] || wait "$suite_pid" 2>/dev/null
-  [[ -z "$ws_pid" ]] || wait "$ws_pid" 2>/dev/null
   rm -rf "$TEST_HOME_DIR"
 }
 trap runner_cleanup EXIT
@@ -44,34 +41,11 @@ else # copied-runner fixtures (runner.test.sh) ship run.sh alone: sandbox HOME, 
   export TESTS_REAL_HOME="$REAL_HOME" HOME="$TEST_HOME_DIR"
 fi
 
-echo "== zsh -n (syntax) =="
-ws_scripts=(${(f)"$(cd "$ROOT" && print -l ws/ws.sh wsd/crates/ws/src/cmd/picker.zsh ws/tests/*.sh(N))"}) # relative to $ROOT
-for s in $ws_scripts; do
-  [[ -f "$ROOT/$s" ]] || continue
-  if zsh -n "$ROOT/$s"; then echo "  ok: $s"; else echo "  FAIL: $s"; failed_suites+=("zsh -n: $s"); fi
-done
-echo
-
-# The picker smoke test uses its own sandbox and runs with the shell suites.
-ws_pid=""
-if [[ -f "$ROOT/ws/tests/run.sh" ]]; then # needs the repo's ws/; absent from copied-runner fixtures
-  zsh "$ROOT/ws/tests/run.sh" > "$TEST_HOME_DIR/ws.log" 2>&1 &
-  ws_pid=$!
-fi
-
 for t in "$HERE"/*.test.sh; do
   echo "== ${t:t} =="
   run_suite "$t" || failed_suites+=("${t:t}")
   echo
 done
-
-if [[ -n "$ws_pid" ]]; then
-  echo "== ws/tests/run.sh =="
-  wait "$ws_pid" || failed_suites+=("ws/tests/run.sh")
-  ws_pid=""
-  cat "$TEST_HOME_DIR/ws.log"
-  echo
-fi
 
 if [[ -n "${real_home_snapshot+set}" ]]; then
   echo "== real HOME guard ($REAL_HOME) =="

@@ -1,3 +1,0 @@
-#1	#1	api/seed	claude	idle	active
-finisher	#2	api/seed	codex	stopped	done
-old	#3	api/seed	grok	stopped	closed

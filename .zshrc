@@ -92,8 +92,6 @@ source ~/dotfile/.zshrc_git_ext
 [ -f ~/.zshrc_ext ] && source ~/.zshrc_ext
 
 ### Custom configs
-export GOOGLE_CLOUD_PROJECT="rstagi"
-
 # Source zsh-syntax-highlighting
 source $(brew --prefix)/share/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh
 
@@ -109,33 +107,6 @@ esac
 # pnpm end
 export WHISPER_CPP_MODEL=~/.cache/whisper/ggml-base.bin
 
-# Lazy-load conda (deferred ~800ms init to first use)
-conda() {
-  unfunction conda
-  __conda_setup="$('/Users/rstagi/miniconda3/bin/conda' 'shell.zsh' 'hook' 2>/dev/null)"
-  if [ $? -eq 0 ]; then eval "$__conda_setup"; else
-    if [ -f "/Users/rstagi/miniconda3/etc/profile.d/conda.sh" ]; then
-      . "/Users/rstagi/miniconda3/etc/profile.d/conda.sh"
-    else
-      export PATH="/Users/rstagi/miniconda3/bin:$PATH"
-    fi
-  fi
-  unset __conda_setup
-  conda "$@"
-}
-
 # Ratel dev — run the built CLI from the local repo (no auto-build; rebuild via `pnpm -F @ratel-ai/cli build`)
 alias ratel_dev_latest="node /Users/rstagi/Dev/ratel-ai/ratel/src/integrations/cli/dist/bin.js"
 
-
-# Zero runner (added by the zero plugin SessionStart hook)
-export PATH="$HOME/.zero/runtime/bin:$PATH"
-
-# Zero runner (added by the zero plugin SessionStart hook)
-export PATH="$HOME/.zero/runtime/bin:$PATH"
-
-# opencode
-export PATH=/Users/rstagi/.opencode/bin:$PATH
-
-# kimi-code
-export PATH="/Users/rstagi/.kimi-code/bin:$PATH"

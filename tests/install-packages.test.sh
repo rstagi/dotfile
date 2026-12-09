@@ -38,13 +38,13 @@ printf '%s\n' "$*" >> "$HOME/git.calls"
 exit 0
 EOF
 chmod +x "$TMP/fake/brew" "$TMP/fake/git"
-# Each fake below only logs its arguments. Host launchctl, chsh and curl change the user session or the system.
-for name in launchctl chsh curl cargo node npm nvm pyenv tfenv terraform gcloud kubectl docker-buildx gh claude; do
+# Each fake below only logs its arguments. Host chsh, curl, hdiutil and xattr change the user session or the system.
+for name in chsh curl hdiutil xattr node npm nvm pyenv terraform gcloud gh claude; do
   printf '#!/bin/sh\nprintf "%%s\\n" "$*" >> "$HOME/%s.calls"\n' "$name" > "$TMP/fake/$name"
   chmod +x "$TMP/fake/$name"
 done
 # Stop the test when a host command comes before its fake on PATH.
-for name in launchctl chsh curl; do
+for name in chsh curl hdiutil xattr; do
   found="$(env -i PATH="$TMP/fake:$SYSTEM_PATH" /bin/bash -c "command -v $name")"
   [[ "$found" == "$TMP/fake/$name" ]] || { print -u2 "The fake $name must be first on PATH. Found: $found"; exit 1; }
 done
@@ -68,8 +68,7 @@ reset_home() {
   local home="$TMP/home" skill
   local dot="$home/dotfile"
   rm -rf "$home"
-  mkdir -p "$dot/nvim" "$dot/ws" "$dot/wsd/launchd" "$dot/wsd/target/release" \
-    "$dot/.claude/agents" "$home/brew/opt/fzf"
+  mkdir -p "$dot/nvim" "$dot/.claude/agents" "$home/brew/opt/fzf"
   print -r -- "# dotfile tmux config" > "$dot/.tmux.conf"
   print -r -- "# dotfile git config" > "$dot/.gitconfig"
   print -r -- "# dotfile zsh config" > "$dot/.zshrc"
@@ -81,12 +80,9 @@ reset_home() {
     mkdir -p "$dot/.claude/skills/$skill"
     print -r -- "# $skill" > "$dot/.claude/skills/$skill/SKILL.md"
   done
-  cp "$ROOT/wsd/launchd/com.rstagi.wsd.plist" "$dot/wsd/launchd/"
-  print -r -- binary > "$dot/wsd/target/release/ws"
-  # The installer runs the launcher to build the notifier.
-  printf '#!/bin/sh\nexit 0\n' > "$dot/ws/ws.sh"
+  cp "$ROOT/Brewfile" "$dot/Brewfile"
   printf '#!/bin/sh\nprintf "%%s\\n" "$*" >> "$HOME/fzf.calls"\n' > "$home/brew/opt/fzf/install"
-  chmod +x "$dot/ws/ws.sh" "$home/brew/opt/fzf/install"
+  chmod +x "$home/brew/opt/fzf/install"
 }
 
 # tree_snapshot — print each path in the sandbox HOME with its type and its link target or checksum.
@@ -129,7 +125,8 @@ run_step() { run_installer false "$1"; }
 
 # run_full_install — run install.sh with no arguments and answer yes to each question. Sets RC.
 run_full_install() {
-  yes y | env -i HOME="$TMP/home" PATH="$TMP/fake:$SYSTEM_PATH" /bin/bash "$ROOT/install.sh" > "$TMP/out" 2> "$TMP/err"
+  yes y | env -i HOME="$TMP/home" PATH="$TMP/fake:$SYSTEM_PATH" BELUGA_APP="$TMP/home/Applications/Beluga.app" \
+    /bin/bash "$ROOT/install.sh" > "$TMP/out" 2> "$TMP/err"
   RC=${pipestatus[2]}
 }
 
@@ -232,7 +229,7 @@ assert_eq "${#new_backups}" 1 "neovim makes one new backup"
 assert_eq "$(cat $new_backups < /dev/null)" "-- user nvim config" "neovim moves the user folder to the new backup"
 
 echo "install: each configure step is idempotent"
-for package in tmux python node terraform gcloud kubectl docker ws claude-config gh fzf zsh; do
+for package in tmux python node terraform gcloud docker claude-config gh fzf zsh 1password tailscale; do
   reset_home
   assert_idempotent "$package" run_step "install_package $package"
 done
@@ -260,7 +257,7 @@ printf 'export EDITOR=nvim' > "$TMP/home/.zshrc_ext"
 run_installer false 'install_package terraform'
 assert_eq "$(<"$TMP/home/.zshrc_ext")" "export EDITOR=nvim"$'\n'"source $TMP/home/dotfile/.zshrc_terraform_ext" "terraform adds its line after a last line with no newline"
 # Only the exact line counts. A line in a comment does not stop the installer.
-for package ext in ws ws claude-config claude; do
+for package ext in claude-config claude docker docker; do
   reset_home
   print -r -- "# source $TMP/home/dotfile/.zshrc_${ext}_ext" > "$TMP/home/.zshrc_ext"
   run_installer false "install_package $package"
@@ -281,15 +278,73 @@ assert_eq "$(<"$TMP/home/.gitconfig.bak")" "# older backup" "core setup keeps th
 assert_eq "$(cat "$TMP/home"/.gitconfig.bak.*(N) < /dev/null)" "# user git config 1"$'\n'"# user git config 2" "core setup puts each user .gitconfig in its own backup"
 assert_eq "$(readlink "$TMP/home/.gitconfig")" "$TMP/home/dotfile/.gitconfig" "core setup links ~/.gitconfig after the backup"
 
-echo "install: ws keeps a different file where its links go"
+echo "install: a Brewfile entry installs with brew"
 reset_home
-mkdir -p "$TMP/home/.local/bin"
-print -r -- "# user ws" > "$TMP/home/.local/bin/ws"
-run_installer false install_ws
-assert_exit "$RC" 0 "a different ~/.local/bin/ws does not stop the ws install"
-assert_eq "$(<"$TMP/home/.local/bin/ws")" "# user ws" "the ws install keeps a different ~/.local/bin/ws"
-assert_contains "$ERR" "Warning: $TMP/home/.local/bin/ws" "the ws install warns about a different ~/.local/bin/ws"
-assert_eq "$(readlink "$TMP/home/.ws/bin/ws")" "$TMP/home/dotfile/ws/ws.sh" "the ws install links ~/.ws/bin/ws"
+reset_calls
+: > "$TMP/home/brew.installed"
+run_step 'install_package claude'
+assert_exit "$RC" 0 "the claude app install succeeds"
+assert_eq "$(calls brew | grep -c '^install --cask claude|')" 1 "a cask entry installs with brew install --cask"
+reset_calls
+run_step 'install_package bun'
+assert_eq "$(calls brew | grep -c '^install oven-sh/bun/bun|')" 1 "a tap formula entry installs with its full brew name"
+reset_calls
+print -r -- bun > "$TMP/home/brew.installed"
+run_step 'install_package bun'
+assert_eq "$(calls brew | grep -c '^install')" 0 "an installed tap formula is not installed again"
+env -i HOME="$TMP/home" PATH="$TMP/fake:$SYSTEM_PATH" /bin/bash "$ROOT/install.sh" --list > "$TMP/out" 2>&1
+assert_contains "$(<"$TMP/out")" $'\nbun\n' "--list shows the Brewfile entries"
+assert_contains "$(<"$TMP/out")" $'\nbeluga' "--list shows the configured packages"
+env -i HOME="$TMP/home" PATH="$TMP/fake:$SYSTEM_PATH" /bin/bash "$ROOT/install.sh" --dry-run whatsapp > "$TMP/out" 2>&1
+assert_contains "$(<"$TMP/out")" "brew install --cask whatsapp" "the dry run shows the brew command of a Brewfile entry"
+env -i HOME="$TMP/home" PATH="$TMP/fake:$SYSTEM_PATH" /bin/bash "$ROOT/install.sh" --dry-run arc > "$TMP/out" 2>&1
+assert_exit "$?" 1 "a removed package (arc) is unknown"
+
+echo "install: beluga installs the latest aarch64 dmg"
+reset_home
+reset_calls
+# The fake curl prints a release with two dmg assets. With -o <file> it writes an empty file.
+cat > "$TMP/fake/curl" <<'FAKE'
+#!/bin/sh
+printf '%s\n' "$*" >> "$HOME/curl.calls"
+case "$*" in
+  *" -o "*) : > "$3" ;;
+  *releases/latest*) printf '{"assets":[{"browser_download_url":"https://example.test/Beluga_9.9.9_x64.dmg"},{"browser_download_url":"https://example.test/Beluga_9.9.9_aarch64.dmg"}]}\n' ;;
+esac
+exit 0
+FAKE
+# The fake hdiutil makes a Beluga.app folder at the mount point.
+cat > "$TMP/fake/hdiutil" <<'FAKE'
+#!/bin/sh
+printf '%s\n' "$*" >> "$HOME/hdiutil.calls"
+if [ "$1" = attach ]; then
+  prev=""
+  for arg; do
+    if [ "$prev" = -mountpoint ]; then
+      mkdir -p "$arg/Beluga.app/Contents" && echo app > "$arg/Beluga.app/Contents/Info.plist"
+    fi
+    prev="$arg"
+  done
+fi
+exit 0
+FAKE
+chmod +x "$TMP/fake/curl" "$TMP/fake/hdiutil"
+beluga_app="$TMP/home/Applications/Beluga.app"
+mkdir -p "$TMP/home/Applications"
+run_step "BELUGA_APP='$beluga_app'; install_package beluga"
+assert_exit "$RC" 0 "the beluga install succeeds"
+assert_contains "$(calls curl)" "https://example.test/Beluga_9.9.9_aarch64.dmg" "beluga downloads the aarch64 dmg"
+assert_eq "$(cat "$beluga_app/Contents/Info.plist" 2>/dev/null)" "app" "beluga copies Beluga.app"
+assert_eq "$(calls xattr)" "-dr com.apple.quarantine $beluga_app" "beluga removes the quarantine attribute"
+assert_eq "$(calls hdiutil | grep -c '^detach')" 1 "beluga detaches the dmg"
+reset_calls
+run_step "BELUGA_APP='$beluga_app'; install_package beluga"
+assert_eq "$(calls curl)" "" "beluga downloads nothing when the app exists"
+assert_contains "$(<"$TMP/out")" "Beluga is already installed" "beluga reports the installed app"
+# Put the logging fakes back for the next steps.
+for name in curl hdiutil; do
+  printf '#!/bin/sh\nprintf "%%s\\n" "$*" >> "$HOME/%s.calls"\n' "$name" > "$TMP/fake/$name"
+done
 
 echo "install: the full interactive install is idempotent"
 reset_home

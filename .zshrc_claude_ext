@@ -9,6 +9,3 @@ claude_stream() {
     | jq --unbuffered -rj 'select(.type == "assistant").message.content[]? | select(.type == "text").text // empty | gsub("\n"; "\r\n") | . + "\r\n\n"'
 }
 alias ccs="claude_stream"
-
-# Kill all Claude watcher notifications
-alias claude-shh="source ~/dotfile/scripts/claude-hooks-lib.sh && kill_all_watchers"

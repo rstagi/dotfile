@@ -9,8 +9,6 @@ SHARED_SKILLS=(
   assess
   loop-do
   pr-review
-  ws-sessions
-  ws-orchestrate
   asd-ste100
   visual-explainer
   engineering-standards
@@ -166,4 +164,4 @@ for skill in "${SHARED_SKILLS[@]}"; do
   link_skill "$SOURCE_ROOT/$skill" "$HOME/.codex/skills/$skill" "legacy Codex" || exit 1
 done
 
-echo "Shared Loop, ws, writing and explainer skills installed for Claude Code, Codex, and Ratel Local"
+echo "Shared Loop, writing and explainer skills installed for Claude Code, Codex, and Ratel Local"

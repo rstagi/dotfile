@@ -1,5 +1,5 @@
 #!/bin/zsh
-# Shared loop-do, ws, writing + explainer skill installer: Claude Code, current/legacy Codex, and Ratel Local.
+# Shared loop-do, writing + explainer skill installer: Claude Code, current/legacy Codex, and Ratel Local.
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(cd "$HERE/.." && pwd)"
@@ -10,7 +10,7 @@ trap 'rm -rf "$TMP"' EXIT
 SOURCE="$TMP/source"
 TEST_HOME="$TMP/home"
 FAKE_BIN="$TMP/bin"
-SKILLS=(checkpoint-30 assess loop-do pr-review ws-sessions ws-orchestrate asd-ste100 visual-explainer engineering-standards)
+SKILLS=(checkpoint-30 assess loop-do pr-review asd-ste100 visual-explainer engineering-standards)
 mkdir -p "$SOURCE" "$TEST_HOME/.agents/skills/unrelated" "$FAKE_BIN"
 SOURCE="$(cd "$SOURCE" && pwd -P)"
 print -r -- keep > "$TEST_HOME/.agents/skills/unrelated/marker"
@@ -29,7 +29,7 @@ HOME="$TEST_HOME" PATH="$FAKE_BIN:$PATH" bash "$ROOT/install-agent-skills.sh" \
   --source "$SOURCE" > "$TMP/install.out" 2>&1
 RC=$?
 
-echo "skill install: shares loop-do and ws skills across hosts"
+echo "skill install: shares loop-do and the other skills across hosts"
 assert_exit "$RC" "0" "installer succeeds"
 for skill in "${SKILLS[@]}"; do
   assert_eq "$(readlink "$TEST_HOME/.claude/skills/$skill")" "$SOURCE/$skill" "Claude exposes $skill"
