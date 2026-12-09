@@ -1,6 +1,7 @@
 #!/bin/bash
 # Stage 1 of the setup of a new Mac. Run it with:
-#   curl -fsSL https://raw.githubusercontent.com/rstagi/dotfile/main/bootstrap.sh | bash
+#   bash -c "$(curl -fsSL https://raw.githubusercontent.com/rstagi/dotfile/main/bootstrap.sh)"
+# "curl ... | bash" also works: then the questions read from the terminal device of this shell.
 # It installs the minimum for an agent to do the rest: the command-line tools, Homebrew, this repo,
 # 1Password, Claude Code and Beluga. Then it starts a Beluga chat that runs the machine-setup skill (stage 2).
 # Each step skips when it is already done. Options: --dry-run, --skip-1password.
@@ -16,8 +17,11 @@ ONEPASSWORD_APP="${ONEPASSWORD_APP:-/Applications/1Password.app}"
 BELUGA_APP="${BELUGA_APP:-/Applications/Beluga.app}"
 CHAT_ID_FILE="$HOME/.config/dotfile/setup-chat-id"
 SETUP_MESSAGE="Set up this Mac. Use the machine-setup skill (.claude/skills/machine-setup/SKILL.md in this repo) and do the full setup. Ask me only for the things that the skill tells you to ask."
-# The script reads its own text from stdin (curl | bash). Questions read from the terminal.
-TTY="${BOOTSTRAP_TTY:-/dev/tty}"
+# shellcheck disable=SC2016 # The usage text shows the command as the user types it.
+USAGE='Usage: bash -c "$(curl -fsSL https://raw.githubusercontent.com/rstagi/dotfile/main/bootstrap.sh)" bootstrap [--dry-run] [--skip-1password]
+       ./bootstrap.sh [--dry-run] [--skip-1password]'
+# Tests set BOOTSTRAP_TTY to give the interactive tools a fixed input. See run_interactive.
+TTY_OVERRIDE="${BOOTSTRAP_TTY:-}"
 POLL_SECONDS="${BOOTSTRAP_POLL_SECONDS:-5}"
 # 0 means no limit. Tests set a limit, so a broken fake cannot make the test hang.
 MAX_POLLS="${BOOTSTRAP_MAX_POLLS:-0}"
@@ -52,11 +56,12 @@ parse_arguments() {
       --dry-run) DRY_RUN=true ;;
       --skip-1password) SKIP_1PASSWORD=true ;;
       -h|--help)
-        echo "Usage: bootstrap.sh [--dry-run] [--skip-1password]"
+        echo "$USAGE"
         exit 0
         ;;
       *)
-        echo "bootstrap: unknown option '$arg'. Usage: bootstrap.sh [--dry-run] [--skip-1password]" >&2
+        echo "bootstrap: unknown option '$arg'." >&2
+        echo "$USAGE" >&2
         return 1
         ;;
     esac
@@ -109,8 +114,7 @@ install_homebrew() {
     already_done "Homebrew is installed"
   else
     echo "Homebrew needs your Mac password one time."
-    # shellcheck disable=SC2024 # The redirect gives sudo the terminal for the password prompt.
-    sudo -v < "$TTY" || die "sudo did not get the password"
+    run_interactive sudo -v || die "sudo did not get the password"
     NONINTERACTIVE=1 /bin/bash -c "$(curl -fsSL "$HOMEBREW_INSTALL_URL")" < /dev/null || die "the Homebrew install failed"
     brew_cmd="$BREW_BIN"
   fi
@@ -164,8 +168,9 @@ install_claude_code() {
   fi
   if ! claude_signed_in; then
     echo "Sign in to Claude in the browser window that opens."
-    claude auth login < "$TTY"
-    claude_signed_in || die "Claude Code is not signed in. Run: claude auth login"
+    if ! run_interactive claude auth login || ! claude_signed_in; then
+      die "Run \`claude auth login\` in this terminal, then run the bootstrap again."
+    fi
     did=true
   fi
   [ "$did" = true ] || already_done "Claude Code is installed and signed in"
@@ -212,6 +217,36 @@ start_setup_chat() {
   printf '%s\n' "$chat_id" > "$CHAT_ID_FILE"
   echo "Setup chat: $chat_id"
   echo "Open Beluga and follow the chat. The agent asks you when it needs you."
+}
+
+# run_interactive <command...> — run a command that reads the keyboard.
+# Never give it /dev/tty: Bun and Node tools (claude) watch stdin with kqueue, and macOS kqueue
+# fails on the /dev/tty alias (EINVAL). Use stdin when it is a terminal (bash -c "$(curl ...)").
+# Else (curl | bash) use the real terminal device of this shell, then fd 2, then /dev/null.
+run_interactive() {
+  local device
+  if [ -n "$TTY_OVERRIDE" ]; then
+    "$@" < "$TTY_OVERRIDE"
+  elif [ -t 0 ]; then
+    "$@"
+  elif device="$(terminal_device)"; then
+    "$@" < "$device"
+  elif [ -t 2 ]; then
+    "$@" 0<&2
+  else
+    "$@" < /dev/null
+  fi
+}
+
+# terminal_device — print the real terminal device of this shell, for example /dev/ttys003. Fail when it has none.
+terminal_device() {
+  local name
+  name="$(ps -o tty= -p $$ 2>/dev/null | tr -d ' ')"
+  case "$name" in
+    "" | "?" | "??") return 1 ;;
+  esac
+  [ -c "/dev/$name" ] || return 1
+  echo "/dev/$name"
 }
 
 # wait_until <skippable> <command...> — run the command each POLL_SECONDS until it succeeds.
