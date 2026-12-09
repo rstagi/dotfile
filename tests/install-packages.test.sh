@@ -89,7 +89,21 @@ printf 'SECRET-%s\n' "$item"
 EOF
 chmod +x "$TMP/fake/claude" "$TMP/fake/op"
 # Stop the test when a host command comes before its fake on PATH.
-for name in chsh curl hdiutil xattr op claude codex; do
+# The fake defaults keeps the RunCat runnerId in $HOME/defaults.runnerId. The fake pgrep finds no process.
+cat > "$TMP/fake/defaults" <<'EOF'
+#!/bin/sh
+printf '%s\n' "$*" >> "$HOME/defaults.calls"
+case "$1" in
+  read) cat "$HOME/defaults.runnerId" 2>/dev/null ;;
+  write) printf '%s\n' "$4" > "$HOME/defaults.runnerId" ;;
+esac
+EOF
+for name in osascript open; do
+  printf '#!/bin/sh\nprintf "%%s\\n" "$*" >> "$HOME/%s.calls"\n' "$name" > "$TMP/fake/$name"
+done
+printf '#!/bin/sh\nexit 1\n' > "$TMP/fake/pgrep"
+chmod +x "$TMP/fake/defaults" "$TMP/fake/osascript" "$TMP/fake/open" "$TMP/fake/pgrep"
+for name in chsh curl hdiutil xattr op claude codex defaults osascript open pgrep; do
   found="$(env -i PATH="$TMP/fake:$SYSTEM_PATH" /bin/bash -c "command -v $name")"
   [[ "$found" == "$TMP/fake/$name" ]] || { print -u2 "The fake $name must be first on PATH. Found: $found"; exit 1; }
 done
@@ -100,7 +114,7 @@ DEFINITIONS="$(sed '$d' "$ROOT/install.sh")"
 # run_installer <interactive> <shell code> — run install.sh functions in bash. Sets ERR and RC.
 run_installer() {
   local script="$DEFINITIONS"$'\n'"INTERACTIVE_MODE=$1"$'\n'"$2"
-  env -i HOME="$TMP/home" PATH="$TMP/fake:$SYSTEM_PATH" /bin/bash -c "$script" \
+  env -i HOME="$TMP/home" PATH="$TMP/fake:$SYSTEM_PATH" RUNCAT_APP="$TMP/home/Applications/RunCat.app" /bin/bash -c "$script" \
     > "$TMP/out" 2> "$TMP/err" < /dev/null
   RC=$?
   ERR="$(<"$TMP/err")"
@@ -126,6 +140,7 @@ reset_home() {
     print -r -- "# $skill" > "$dot/.claude/skills/$skill/SKILL.md"
   done
   cp "$ROOT/Brewfile" "$dot/Brewfile"
+  mkdir -p "$dot/assets" && cp -R "$ROOT/assets/runcat" "$dot/assets/"
   printf '#!/bin/sh\nprintf "%%s\\n" "$*" >> "$HOME/fzf.calls"\n' > "$home/brew/opt/fzf/install"
   chmod +x "$home/brew/opt/fzf/install"
 }
@@ -170,7 +185,7 @@ run_step() { run_installer false "$1"; }
 
 # run_full_install — run install.sh with no arguments and answer yes to each question. Sets RC.
 run_full_install() {
-  yes y | env -i HOME="$TMP/home" PATH="$TMP/fake:$SYSTEM_PATH" BELUGA_APP="$TMP/home/Applications/Beluga.app" \
+  yes y | env -i HOME="$TMP/home" PATH="$TMP/fake:$SYSTEM_PATH" BELUGA_APP="$TMP/home/Applications/Beluga.app" RUNCAT_APP="$TMP/home/Applications/RunCat.app" \
     /bin/bash "$ROOT/install.sh" > "$TMP/out" 2> "$TMP/err"
   RC=${pipestatus[2]}
 }
@@ -464,10 +479,51 @@ env -i HOME="$TMP/home" PATH="$TMP/fake:$SYSTEM_PATH" /bin/bash "$ROOT/install.s
 assert_exit "$?" 0 "the install exits 0 when each package is ok"
 assert_contains "$(<"$TMP/out")" $'\nok tmux' "the summary has one line for the package"
 
+echo "install: runcat adds the ratel runner to RunCat"
+RUNNER_ID=1769D649-A2D2-436C-8736-839D22A28CF7.com.self
+runcat_dir="$TMP/home/Library/Containers/com.kyome.RunCat/Data/Library/Application Support/RunCat"
+runcat_list() { jq -c . "$runcat_dir/custom_runners.json" 2>/dev/null; }
+# No app: skip, do not fail.
+reset_home
+reset_calls
+run_step 'main runcat'
+assert_exit "$RC" 0 "runcat succeeds when RunCat is not installed"
+assert_contains "$(<"$TMP/out")" "skipped runcat: install RunCat from the App Store" "runcat prints the App Store skip line"
+assert_eq "$(calls defaults)$(calls osascript)" "" "runcat changes nothing without the app"
+# The app is installed: copy the frames, add the runner, select it, open RunCat.
+reset_home
+reset_calls
+mkdir -p "$TMP/home/Applications/RunCat.app"
+assert_idempotent runcat run_step 'install_package runcat'
+assert_eq "$(ls "$runcat_dir/$RUNNER_ID")" $'page-0.png\npage-1.png\npage-2.png\npage-3.png\npage-4.png\npage-5.png' "runcat copies the 6 frames"
+assert_eq "$(cmp -s "$ROOT/assets/runcat/ratel/page-3.png" "$runcat_dir/$RUNNER_ID/page-3.png" && echo same)" same "runcat copies the frames as they are"
+assert_eq "$(runcat_list)" '[{"id":"'"$RUNNER_ID"'","order":[0,1,2,3,4,5],"name":"ratel","template":true}]' "runcat makes custom_runners.json with the ratel entry"
+assert_eq "$(<"$TMP/home/defaults.runnerId")" "$RUNNER_ID" "runcat selects the ratel runner (runnerId)"
+assert_eq "$(calls osascript | grep -c 'quit app \"RunCat\"')" 1 "runcat quits RunCat one time, before the change"
+assert_eq "$(calls open)" "-a RunCat" "runcat opens RunCat one time, after the change"
+# Other runners stay. A second run adds no duplicate.
+reset_home
+mkdir -p "$TMP/home/Applications/RunCat.app" "$runcat_dir"
+print -r -- '[{"id":"OTHER.com.self","order":[0],"name":"cat","template":false}]' > "$runcat_dir/custom_runners.json"
+run_step 'install_package runcat'
+run_step 'install_package runcat'
+assert_eq "$(runcat_list)" '[{"id":"OTHER.com.self","order":[0],"name":"cat","template":false},{"id":"'"$RUNNER_ID"'","order":[0,1,2,3,4,5],"name":"ratel","template":true}]' "runcat keeps the other runners and adds ratel one time"
+# macOS blocks the write into the container: print the hand-made hint and continue.
+reset_home
+reset_calls
+mkdir -p "$TMP/home/Applications/RunCat.app" "$runcat_dir"
+chmod 555 "$runcat_dir"
+run_step 'main runcat'
+chmod 755 "$runcat_dir"
+assert_exit "$RC" 0 "runcat does not fail when the write is blocked"
+assert_contains "$(<"$TMP/out")" "skipped runcat: macOS blocked the write. Add it by hand: RunCat > Self-made Runners, select the 6 frames in ~/dotfile/assets/runcat/ratel/" "runcat prints the hand-made hint"
+assert_eq "$(calls defaults | grep -c write)" 0 "runcat does not select a runner that it did not add"
+reset_home
+
 echo "install: --check reports the missing items and changes nothing"
 # check_install — run install.sh --check in the sandbox HOME. Sets RC.
 check_install() {
-  env -i HOME="$TMP/home" PATH="$TMP/fake:$SYSTEM_PATH" BELUGA_APP="$TMP/home/Applications/Beluga.app" \
+  env -i HOME="$TMP/home" PATH="$TMP/fake:$SYSTEM_PATH" BELUGA_APP="$TMP/home/Applications/Beluga.app" RUNCAT_APP="$TMP/home/Applications/RunCat.app" \
     /bin/bash "$ROOT/install.sh" --check > "$TMP/out" 2> "$TMP/err" < /dev/null
   RC=$?
 }
@@ -477,7 +533,7 @@ before="$(tree_snapshot)"
 check_install
 out="$(<"$TMP/out")"
 assert_exit "$RC" 1 "--check exits 1 when an item is missing"
-for line in "missing brewfile ripgrep" "missing package tmux" "missing link ~/.zshrc" "missing mcp-claude notion" "missing mcp-codex context7" "missing 1password signed-in"; do
+for line in "missing brewfile ripgrep" "missing package runcat" "missing package tmux" "missing link ~/.zshrc" "missing mcp-claude notion" "missing mcp-codex context7" "missing 1password signed-in"; do
   assert_contains "$out"$'\n' $'\n'"$line"$'\n' "--check prints: $line"
 done
 assert_eq "$(tree_snapshot)" "$before" "--check does not change the sandbox HOME"
@@ -501,6 +557,11 @@ ln -s "$home/dotfile/AGENTS_GLOBAL.md" "$home/.codex/AGENTS.md"
 print -r -- "$MCP_NAMES" > "$home/claude.mcp"
 for name in ${(f)MCP_NAMES}; do printf '[mcp_servers.%s]\n' "$name"; done > "$home/.codex/config.toml"
 : > "$home/op.signedin"
+runcat_support="$home/Library/Containers/com.kyome.RunCat/Data/Library/Application Support/RunCat"
+mkdir -p "$home/Applications/RunCat.app" "$runcat_support/$RUNNER_ID"
+cp "$ROOT"/assets/runcat/ratel/page-*.png "$runcat_support/$RUNNER_ID/"
+print -r -- "[$(<"$ROOT/assets/runcat/ratel/runner.json")]" > "$runcat_support/custom_runners.json"
+print -r -- "$RUNNER_ID" > "$home/defaults.runnerId"
 printf '#!/bin/sh\n' > "$home/.local/bin/grok" && chmod +x "$home/.local/bin/grok"
 check_install
 assert_exit "$RC" 0 "--check exits 0 when each item is present"

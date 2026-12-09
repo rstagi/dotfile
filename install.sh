@@ -2,7 +2,7 @@
 
 # Global variables
 # Packages with an install step in this file. The Brewfile holds the plain apps and CLI tools.
-CONFIGURED_PACKAGES=("zsh" "fzf" "python" "node" "gh" "rust" "terraform" "gcloud" "docker" "tmux" "neovim" "1password" "tailscale" "claude-code" "claude-config" "grok" "beluga")
+CONFIGURED_PACKAGES=("zsh" "fzf" "python" "node" "gh" "rust" "terraform" "gcloud" "docker" "tmux" "neovim" "1password" "tailscale" "claude-code" "claude-config" "grok" "beluga" "runcat")
 PREREQUISITE_FORMULAE=(openssl readline sqlite3 xz zlib graphviz jq git tree ack fzf shellcheck trash-cli font-jetbrains-mono-nerd-font)
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" 2>/dev/null && pwd)"
 # Use the Brewfile next to this script. A piped install (curl | bash) uses the cloned repo.
@@ -10,6 +10,10 @@ BREWFILE="$SCRIPT_DIR/Brewfile"
 [ -f "$BREWFILE" ] || BREWFILE="$HOME/dotfile/Brewfile"
 BELUGA_APP="${BELUGA_APP:-/Applications/Beluga.app}"
 BELUGA_RELEASE_API="https://api.github.com/repos/beluga-labs/beluga/releases/latest"
+# RunCat comes from the App Store (sandboxed). The runcat step adds the runner of assets/runcat/ratel to its container.
+RUNCAT_APP="${RUNCAT_APP:-/Applications/RunCat.app}"
+RUNCAT_SUPPORT="$HOME/Library/Containers/com.kyome.RunCat/Data/Library/Application Support/RunCat"
+RUNCAT_ASSETS="$HOME/dotfile/assets/runcat/ratel"
 # MCP servers for Claude Code and Codex: "<name>|<http|stdio>|<url or command>|<auth>|<1Password ref>|<key env var>".
 # <auth> is key, oauth or none. A key server gets its key as a literal Bearer header (http) or as the
 # last command argument (stdio): agents do not inherit shell secrets. The key env var wins over 1Password.
@@ -201,6 +205,11 @@ preview_package() {
       echo "  Download the latest Beluga_<version>_aarch64.dmg from github.com/beluga-labs/beluga"
       echo "  Copy Beluga.app to $BELUGA_APP; remove the quarantine attribute"
       ;;
+    runcat)
+      echo "  Skip when $RUNCAT_APP is missing (install RunCat from the App Store)"
+      echo "  Quit RunCat; copy the ratel frames into its container; add the runner to custom_runners.json (jq)"
+      echo "  defaults write com.kyome.RunCat runnerId <id>; open -a RunCat"
+      ;;
   esac
 }
 
@@ -272,6 +281,7 @@ package_present() {
       ;;
     grok) has_command grok ;;
     beluga) [ -d "$BELUGA_APP" ] ;;
+    runcat) runcat_runner_installed ;;
     *) return 1 ;;
   esac
 }
@@ -363,10 +373,10 @@ install_requested() {
   rc=$?
   if [ "$rc" -ne 0 ]; then
     PACKAGE_RESULTS+=("failed $package: ${PACKAGE_FAIL_REASON:-the install step exited with $rc}")
-  elif ! package_present "$package"; then
-    PACKAGE_RESULTS+=("failed $package: ${PACKAGE_FAIL_REASON:-it is still missing after the install step}")
   elif [ -n "$PACKAGE_SKIP_REASON" ]; then
     PACKAGE_RESULTS+=("skipped $package: $PACKAGE_SKIP_REASON")
+  elif ! package_present "$package"; then
+    PACKAGE_RESULTS+=("failed $package: ${PACKAGE_FAIL_REASON:-it is still missing after the install step}")
   else
     PACKAGE_RESULTS+=("ok $package")
   fi
@@ -440,6 +450,7 @@ install_configured() {
     "claude-config") install_claude_config ;;
     "grok") install_grok ;;
     "beluga") install_beluga ;;
+    "runcat") install_runcat ;;
     *) echo "Unknown package: $1" ;;
   esac
 }
@@ -992,6 +1003,71 @@ copy_beluga_from_latest_dmg() {
   # The app is not notarized. Without this step, Gatekeeper blocks the first open.
   xattr -dr com.apple.quarantine "$BELUGA_APP"
   echo "Beluga installed in $BELUGA_APP"
+}
+
+# install_runcat — add the ratel runner to RunCat and select it. Skip when RunCat is not installed.
+# macOS can block a write into the container of another app: then print the steps to add the runner by hand.
+install_runcat() {
+  local id
+  if [ ! -d "$RUNCAT_APP" ]; then
+    runcat_skip "install RunCat from the App Store"
+    return 0
+  fi
+  id="$(jq -r .id "$RUNCAT_ASSETS/runner.json")" || return 1
+  if runcat_runner_installed; then
+    echo "RunCat: the ratel runner is already installed and selected"
+    return 0
+  fi
+  want_install "the RunCat runner ratel" || return 0
+  quit_runcat
+  if ! copy_runcat_runner "$id"; then
+    runcat_skip "macOS blocked the write. Add it by hand: RunCat > Self-made Runners, select the 6 frames in ~/dotfile/assets/runcat/ratel/"
+    open -a RunCat
+    return 0
+  fi
+  defaults write com.kyome.RunCat runnerId "$id"
+  open -a RunCat
+  echo "RunCat: added and selected the ratel runner"
+}
+
+# runcat_skip <reason> — print the skip line and keep the reason for the package summary.
+runcat_skip() {
+  echo "skipped runcat: $1"
+  PACKAGE_SKIP_REASON="$1"
+}
+
+# runcat_runner_installed — succeed when the container has the frames and the entry of the ratel runner, and RunCat selects it.
+runcat_runner_installed() {
+  local id frame
+  id="$(jq -r .id "$RUNCAT_ASSETS/runner.json" 2>/dev/null)" || return 1
+  for frame in "$RUNCAT_ASSETS"/page-*.png; do
+    cmp -s "$frame" "$RUNCAT_SUPPORT/$id/${frame##*/}" || return 1
+  done
+  jq -e --arg id "$id" 'any(.[]; .id == $id)' "$RUNCAT_SUPPORT/custom_runners.json" > /dev/null 2>&1 &&
+    [ "$(defaults read com.kyome.RunCat runnerId 2>/dev/null)" = "$id" ]
+}
+
+# quit_runcat — quit RunCat, so it does not write custom_runners.json over the change. Wait up to 5 s.
+quit_runcat() {
+  local n=0
+  osascript -e 'quit app "RunCat"' > /dev/null 2>&1
+  while pgrep -x RunCat > /dev/null && [ "$n" -lt 10 ]; do
+    sleep 0.5
+    n=$((n + 1))
+  done
+}
+
+# copy_runcat_runner <id> — copy the frames to the container and add the runner entry to custom_runners.json.
+# Add the entry only when its id is missing. Keep the other runners. Fail when a write fails.
+copy_runcat_runner() {
+  local id=$1 list="$RUNCAT_SUPPORT/custom_runners.json" merged
+  mkdir -p "$RUNCAT_SUPPORT/$id" 2>/dev/null || return 1
+  cp "$RUNCAT_ASSETS"/page-*.png "$RUNCAT_SUPPORT/$id/" 2>/dev/null || return 1
+  [ -f "$list" ] || printf '[]\n' > "$list" 2>/dev/null || return 1
+  merged="$(jq -c --slurpfile entry "$RUNCAT_ASSETS/runner.json" \
+    'if any(.[]; .id == $entry[0].id) then . else . + $entry end' "$list")" || return 1
+  # Write in place (no mv): the file keeps its owner and its attributes in the container.
+  printf '%s\n' "$merged" > "$list" 2>/dev/null
 }
 
 # Run main function with all arguments

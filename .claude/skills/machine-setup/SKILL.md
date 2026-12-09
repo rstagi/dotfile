@@ -27,7 +27,7 @@ Work in `~/dotfile`. Run each command from that folder.
 1. Run `./install.sh --check`. Read each `missing` line. Write the list to the report.
 2. Install each missing package. Run one package at a time: `./install.sh <package>`. Use this order:
    1. The Brewfile entries (`missing brewfile <name>`).
-   2. The configured packages (`missing package <name>`), in the order of `--check`. Do not install `claude-config` in this step.
+   2. The configured packages (`missing package <name>`), in the order of `--check`. Do not install `claude-config` or `runcat` in this step.
    3. `claude-config` last. It reads the MCP keys from 1Password (account `my.1password.com`, vault "Remote Agents"). Before you start it, run `OP_BIOMETRIC_UNLOCK_ENABLED=true op vault list --account my.1password.com > /dev/null`. This variable turns on the 1Password app integration for op. If that command fails, ask the user to sign in to 1Password (see "Ask the user").
    4. If op reports "No accounts configured", macOS 27 can block the terminal from the data of 1Password. Tell the user to do these steps:
       1. Run `tccutil reset SystemPolicyAppData com.apple.Terminal`. For a different terminal, use the bundle id of that terminal.
@@ -35,6 +35,7 @@ Work in `~/dotfile`. Run each command from that folder.
       3. Run the op command again. Click Allow when macOS asks.
 
       Another method: in System Settings, search for "Data shared by 1Password". Turn it on for the terminal.
+   5. `runcat` after the user installs RunCat from the App Store (see "Ask the user"). It adds the custom runner "ratel" to RunCat and selects it. If the result is `skipped runcat: macOS blocked the write`, tell the user the steps in the reason: RunCat > Self-made Runners, then select the 6 frames in `~/dotfile/assets/runcat/ratel/`.
 3. Read the last lines of each install. Each requested package has one line:
    - `ok <package>`: the install of the package succeeded.
    - `skipped <package>: <reason>`: the package needs the user. Do the step in the reason, or ask the user for it.
@@ -64,7 +65,8 @@ Ask the user only for these items. Use one short message for each item. Tell the
    - Accessibility: for Rectangle and Raycast.
    - Notifications.
    - Full Disk Access.
-5. **An App Store app.** RunCat is only in the App Store. Tell the user to install it.
+5. **An App Store app.** RunCat is only in the App Store. Tell the user to install it. Then run `./install.sh runcat`.
+6. **Raycast Cloud Sync.** Do not use a script for this item. Tell the user to sign in to Raycast and turn on Cloud Sync: Raycast > Settings > Cloud Sync. Cloud Sync gives the settings, the extensions, the hotkeys, the snippets and the quicklinks of the old Mac.
 
 ## Manual configurations
 
@@ -73,13 +75,14 @@ This checklist comes from the "Manual configurations" section of `README.md`. Re
 | Item | You do | The user does |
 |---|---|---|
 | `~/.zshrc_ext` | Make sure that `~/.zshrc` sources it. | Copy the file from the old Mac (see "Files from the old Mac"). |
-| Raycast hotkey | Nothing. | Remove the Spotlight shortcut `Cmd+Space` in System Settings > Keyboard > Keyboard Shortcuts > Spotlight. Set the Raycast hotkey to `Cmd+Space` in Raycast Settings > General. Add the Raycast extensions of the README. |
+| Raycast hotkey | Nothing. | Remove the Spotlight shortcut `Cmd+Space` in System Settings > Keyboard > Keyboard Shortcuts > Spotlight. Set the Raycast hotkey to `Cmd+Space` in Raycast Settings > General. |
+| Raycast Cloud Sync | Nothing. | Sign in to Raycast. Turn on Cloud Sync in Raycast > Settings > Cloud Sync. |
 | 1Password SSH agent | Read the `IdentityAgent` line that 1Password shows. Add it to `~/.ssh/config` when the file does not have it. | Turn on the SSH agent in 1Password > Settings > Developer. |
 | 1Password browser extension | Nothing. | Set the browser extension to use the 1Password app. |
 | Beluga | Remove the quarantine attribute when macOS blocks the app: `xattr -dr com.apple.quarantine /Applications/Beluga.app`. | Click Open Anyway when macOS still blocks the app. |
 | BrowserOS neo | Nothing. | Install it by hand. It has no cask. |
 | lockin | Nothing. | Install it by hand. |
-| RunCat | Nothing. | Install it from the App Store. |
+| RunCat | After the install, run `./install.sh runcat`. | Install it from the App Store. |
 | Login items | Add Raycast, Rectangle and RunCat. Use `osascript -e 'tell application "System Events" to make login item at end with properties {path:"/Applications/<App>.app", hidden:false}'`. Add RunCat after the user installs it. | Accept the macOS prompt for System Events. |
 
 You can use `defaults write` for a macOS setting when the README asks for that setting. Do not change a setting that the README does not name.
