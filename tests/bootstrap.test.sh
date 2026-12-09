@@ -51,12 +51,22 @@ case "$1 $2" in
     [ -f "$HOME/state/claude.loginfail" ] && exit 1
     touch "$HOME/state/claude.auth" ;;
 esac'
-# The fake op succeeds from call number $(cat $HOME/state/op.after) on. It prints a fake secret: it must not show.
+# The fake op: "op account list" prints $HOME/state/op.accounts. Call <n> of "op vault list" follows line <n> of
+# $HOME/state/op.script (the last line after the end, "ok" when there is no script):
+#   ok      print a fake secret (it must not show) and succeed
+#   ctrlc   send SIGINT to the bootstrap, as Ctrl+C in the terminal does, and fail
+#   <text>  print "[ERROR] <text>" to stderr and fail
 fake "$LIB" op '
+if [ "$1 $2" = "account list" ]; then cat "$HOME/state/op.accounts" 2>/dev/null; exit 0; fi
 count=$(( $(cat "$HOME/state/op.count" 2>/dev/null || echo 0) + 1 ))
 echo "$count" > "$HOME/state/op.count"
-[ "$count" -ge "$(cat "$HOME/state/op.after" 2>/dev/null || echo 1)" ] || exit 1
-echo "SECRET-vault"'
+step="$(sed -n "${count}p" "$HOME/state/op.script" 2>/dev/null)"
+[ -n "$step" ] || step="$(tail -n 1 "$HOME/state/op.script" 2>/dev/null)"
+case "${step:-ok}" in
+  ok) echo "SECRET-vault" ;;
+  ctrlc) kill -INT "$PPID"; echo "[ERROR] interrupted" >&2; exit 1 ;;
+  *) echo "[ERROR] 2026/12/09 10:00:00 $step" >&2; exit 1 ;;
+esac'
 fake "$LIB" beluga '
 case "$1 $2" in
   "status --json") if [ -f "$HOME/state/beluga.running" ]; then echo "{\"running\": true}"; else echo "{\"running\": false}"; exit 1; fi ;;
@@ -73,12 +83,14 @@ reset_home() {
 calls() { cat "$TMP/home/$1.calls" 2>/dev/null; }
 reset_calls() { rm -f "$TMP/home"/*.calls(N); }
 
+# The keys that the user types: the input of the interactive tools. Each line is one Enter. /dev/null: no input.
+KEYS=/dev/null
 # run_bootstrap [<argument>...] — run bootstrap.sh in the sandbox HOME. Sets RC and OUT.
 run_bootstrap() {
   local home="$TMP/home"
   env -i HOME="$home" PATH="$FAKE:$SYSTEM_PATH" BREW_BIN="$home/homebrew/bin/brew" BREW_BIN_DIR="$home/homebrew/bin" \
     BELUGA_APP="$home/Applications/Beluga.app" ONEPASSWORD_APP="$home/Applications/1Password.app" \
-    BOOTSTRAP_POLL_SECONDS=0 BOOTSTRAP_MAX_POLLS=20 BOOTSTRAP_TTY=/dev/null \
+    BOOTSTRAP_POLL_SECONDS=0 BOOTSTRAP_MAX_POLLS=20 BOOTSTRAP_TTY="$KEYS" \
     /bin/bash "$ROOT/bootstrap.sh" "$@" > "$TMP/out" 2>&1 < /dev/null
   RC=$?
   OUT="$(<"$TMP/out")"
@@ -103,8 +115,11 @@ tree_snapshot() {
 
 echo "bootstrap: a fresh Mac runs each step in order"
 reset_home
-mkdir -p "$TMP/home/state" && echo 3 > "$TMP/home/state/op.after"
+mkdir -p "$TMP/home/state" && printf 'authorization timeout\nok\n' > "$TMP/home/state/op.script"
+printf '\n\n' > "$TMP/keys"
+KEYS="$TMP/keys"
 run_bootstrap
+KEYS=/dev/null
 assert_exit "$RC" 0 "the bootstrap succeeds"
 assert_contains "$(calls xcode-select)" "--install" "step 1 installs the command-line tools"
 assert_eq "$(calls sudo)" "-v" "step 2 asks for the password one time, before the Homebrew install"
@@ -112,7 +127,11 @@ assert_contains "$(calls curl)" "Homebrew/install" "step 2 runs the Homebrew ins
 assert_eq "$(grep -c 'brew shellenv' "$TMP/home/.zprofile")" 1 "step 2 adds brew shellenv to ~/.zprofile"
 assert_eq "$(calls git)" "clone https://github.com/rstagi/dotfile.git $TMP/home/dotfile" "step 3 clones the dotfile repo over HTTPS"
 assert_eq "$(calls install)" $'1password\nbeluga' "steps 4 and 6 use install.sh for 1Password and Beluga"
-assert_eq "$(cat "$TMP/home/state/op.count")" 3 "step 4 waits until op vault list succeeds"
+assert_eq "$(cat "$TMP/home/state/op.count")" 2 "step 4 tries op vault list again after Enter"
+assert_contains "$OUT" "[ERROR] 2026/12/09 10:00:00 authorization timeout" "step 4 shows the op error"
+assert_contains "$OUT" "Hint: click Authorize" "step 4 shows the hint for an authorization timeout"
+assert_contains "$OUT" "Press Enter to try again, or Ctrl+C to skip this step." "step 4 asks for Enter after a failure"
+assert_contains "$OUT" "1Password: signed in." "step 4 reports the sign-in"
 assert_contains "$(calls op)" "vault list --account my.1password.com" "step 4 checks the my.1password.com account"
 assert_contains "$OUT" "Integrate with 1Password CLI" "step 4 tells the user to turn on the CLI integration"
 assert_contains "$(calls open)" "1Password.app" "step 4 opens 1Password"
@@ -161,6 +180,45 @@ assert_exit "$RC" 0 "the next run succeeds after the sign-in by hand"
 assert_contains "$OUT" "Already done: Claude Code is installed and signed in" "the next run skips the Claude step"
 assert_eq "$(calls claude | grep -c 'auth login')" 0 "the next run does not start claude auth login"
 rm -f "$TMP/home/state/claude.loginfail"
+
+# run_1password_case <op script> [<op accounts>] — a fresh Mac with this fake op. Sets RC and OUT.
+run_1password_case() {
+  reset_home
+  mkdir -p "$TMP/home/state"
+  printf '%s\n' "$1" > "$TMP/home/state/op.script"
+  [[ -z "${2:-}" ]] || printf '%s\n' "$2" > "$TMP/home/state/op.accounts"
+  run_bootstrap
+}
+
+echo "bootstrap: 1Password signs in on the first try"
+run_1password_case ok
+assert_exit "$RC" 0 "the bootstrap succeeds"
+assert_eq "$(cat "$TMP/home/state/op.count")" 1 "one op check is enough"
+assert_eq "$(print -r -- "$OUT" | grep -c 'Press Enter')" 0 "no retry question after a sign-in on the first try"
+assert_contains "$OUT" "1Password: signed in." "the step reports the sign-in"
+
+echo "bootstrap: Ctrl+C during the op check skips the 1Password step"
+run_1password_case ctrlc
+assert_exit "$RC" 0 "the bootstrap continues after Ctrl+C"
+assert_contains "$OUT" "Skipped: 1Password sign-in." "Ctrl+C skips the step"
+assert_eq "$(cat "$TMP/home/state/op.count")" 1 "Ctrl+C stops the op checks"
+assert_contains "$(calls beluga)" "chat start" "the next steps run after Ctrl+C"
+
+echo "bootstrap: the 1Password step shows the op error and its hint"
+run_1password_case "error initializing client: connecting to desktop app: read: connection reset"
+assert_exit "$RC" 0 "the bootstrap continues when the terminal has no input"
+assert_contains "$OUT" "[ERROR] 2026/12/09 10:00:00 error initializing client: connecting to desktop app" "the op error is not hidden"
+assert_contains "$OUT" 'Hint: open 1Password > Settings > Developer and turn on "Integrate with 1Password CLI".' "the hint tells the user to turn on the CLI integration"
+assert_contains "$OUT" "Skipped: 1Password sign-in." "no input skips the step"
+run_1password_case "no account found for filter my.1password.com" $'{"url": "my.1password.eu"}\n{"url": "team.1password.com"}'
+assert_contains "$OUT" 'Hint: run `op account list` and check the sign-in address (my.1password.com).' "the hint tells the user to check the account address"
+assert_eq "$(print -r -- "$OUT" | grep -c SECRET)" 0 "the 1Password step prints no secret"
+
+echo "bootstrap: one account with another address counts as signed in"
+run_1password_case $'no account found for filter my.1password.com\nok' '{"url": "my.1password.eu"}'
+assert_exit "$RC" 0 "the bootstrap succeeds"
+assert_contains "$OUT" "1Password: signed in." "op vault list with no --account is accepted for one account"
+assert_eq "$(print -r -- "$OUT" | grep -c 'Press Enter')" 0 "no retry question when the one account works"
 
 echo "bootstrap: --skip-1password skips the 1Password step"
 reset_home

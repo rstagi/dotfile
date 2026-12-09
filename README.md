@@ -17,7 +17,7 @@ The setup has two stages:
 What you do during stage 1:
 - Click Install in the command-line tools dialog.
 - Type your Mac password one time (Homebrew).
-- Sign in to 1Password and turn on Settings › Developer › "Integrate with 1Password CLI" (optional: the SSH agent). Ctrl+C skips the wait.
+- Sign in to 1Password and turn on Settings › Developer › "Integrate with 1Password CLI" (optional: the SSH agent). Click Authorize when 1Password asks about the terminal. If the check fails, the script shows the op error and a hint. Press Enter to try again or Ctrl+C to skip.
 - Sign in to Claude in the browser.
 - Click Open Anyway if macOS blocks Beluga, and finish the first run of Beluga.
 - Click Allow when Beluga asks to allow "Beluga CLI". Then follow the chat in Beluga.

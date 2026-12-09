@@ -28,7 +28,6 @@ MAX_POLLS="${BOOTSTRAP_MAX_POLLS:-0}"
 STEP_COUNT=8
 DRY_RUN=false
 SKIP_1PASSWORD=false
-WAIT_SKIPPED=false
 
 main() {
   parse_arguments "$@" || return 2
@@ -77,7 +76,7 @@ print_plan() {
   if [ "$SKIP_1PASSWORD" = true ]; then
     echo "4. 1Password: skipped (--skip-1password)"
   else
-    echo "4. 1Password: $DOTFILE_DIR/install.sh 1password, open 1Password, wait until op vault list --account $OP_ACCOUNT works"
+    echo "4. 1Password: $DOTFILE_DIR/install.sh 1password, open 1Password, check op vault list --account $OP_ACCOUNT on this terminal (on a failure: the op error and a hint, Enter tries again, Ctrl+C skips)"
   fi
   echo "5. Claude Code: curl -fsSL $CLAUDE_INSTALL_URL | bash, then claude auth login"
   echo "6. Beluga: $DOTFILE_DIR/install.sh beluga, open $BELUGA_APP, wait until beluga status reports that it runs"
@@ -104,7 +103,7 @@ install_command_line_tools() {
   fi
   xcode-select --install > /dev/null 2>&1 < /dev/null
   echo "Click Install in the dialog that macOS shows. The script waits until the install is done."
-  wait_until false xcode-select -p || die "the command-line tools are not installed"
+  wait_until xcode-select -p || die "the command-line tools are not installed"
 }
 
 # 2. Homebrew asks for the password through sudo. Ask for it here one time, then run the install with no questions.
@@ -131,15 +130,23 @@ clone_dotfile() {
   git clone "$DOTFILE_REPO" "$DOTFILE_DIR" < /dev/null || die "git clone failed"
 }
 
-# 4. The MCP keys of claude-config come from 1Password (vault "Remote Agents"). Ctrl+C in the wait skips the step.
+# 4. The MCP keys of claude-config come from 1Password (vault "Remote Agents").
+# op uses the desktop app: the app asks the user to authorize this terminal. Thus each op check is
+# attached to the terminal and shows the op errors. After a failure, Enter tries again and Ctrl+C skips the step.
 sign_in_1password() {
+  local error_file
   if [ "$SKIP_1PASSWORD" = true ]; then
     echo "Skipped: 1Password (--skip-1password). The setup agent asks you to sign in later."
     return 0
   fi
-  if op_signed_in; then
-    already_done "op is signed in to $OP_ACCOUNT"
-    return 0
+  error_file="$(mktemp)"
+  if command -v op > /dev/null; then
+    echo "Checking the 1Password CLI. If 1Password asks to authorize this terminal, click Authorize."
+    if op_signed_in "$error_file"; then
+      rm -f "$error_file"
+      already_done "op is signed in to $OP_ACCOUNT"
+      return 0
+    fi
   fi
   if [ ! -d "$ONEPASSWORD_APP" ] || ! command -v op > /dev/null; then
     "$DOTFILE_DIR/install.sh" 1password < /dev/null || die "the 1Password install failed"
@@ -149,13 +156,13 @@ sign_in_1password() {
   echo "  1. Sign in to your account ($OP_ACCOUNT)."
   echo "  2. Open Settings > Developer. Turn on \"Integrate with 1Password CLI\"."
   echo "  3. Optional: on the same page, turn on the SSH agent."
-  echo "  4. When 1Password asks to allow access for the terminal, click Authorize."
-  echo "The script waits until op can read your vaults. Press Ctrl+C to skip this step."
-  if wait_until true op_signed_in; then
+  echo "  4. When 1Password asks to authorize this terminal, click Authorize."
+  if retry_until_signed_in "$error_file"; then
     echo "1Password: signed in."
   else
     echo "Skipped: 1Password sign-in. The setup agent asks you to sign in later."
   fi
+  rm -f "$error_file"
 }
 
 # 5. The official install script puts claude in ~/.local/bin. main puts that folder on PATH.
@@ -190,7 +197,7 @@ start_beluga() {
   echo "  1. If macOS blocks Beluga, open System Settings > Privacy & Security and click Open Anyway."
   echo "  2. Finish the first run of Beluga."
   echo "The script waits until Beluga runs."
-  wait_until false beluga_running || die "Beluga does not run. Open it, then run this script again"
+  wait_until beluga_running || die "Beluga does not run. Open it, then run this script again"
 }
 
 # 7. Beluga runs the setup agent in the dotfile project.
@@ -249,26 +256,70 @@ terminal_device() {
   echo "/dev/$name"
 }
 
-# wait_until <skippable> <command...> — run the command each POLL_SECONDS until it succeeds.
-# When <skippable> is true, Ctrl+C stops the wait and the function returns 1. Else Ctrl+C stops the script.
+# wait_until <command...> — run the command each POLL_SECONDS until it succeeds. Ctrl+C stops the script.
 wait_until() {
-  local skippable=$1 polls=0
-  shift
-  WAIT_SKIPPED=false
-  [ "$skippable" = true ] && trap 'WAIT_SKIPPED=true' INT
+  local polls=0
   until "$@" > /dev/null 2>&1 < /dev/null; do
     polls=$((polls + 1))
-    if [ "$WAIT_SKIPPED" = true ] || { [ "$MAX_POLLS" -gt 0 ] && [ "$polls" -ge "$MAX_POLLS" ]; }; then
-      trap - INT
+    if [ "$MAX_POLLS" -gt 0 ] && [ "$polls" -ge "$MAX_POLLS" ]; then
       return 1
     fi
     sleep "$POLL_SECONDS"
   done
-  trap - INT
 }
 
+# retry_until_signed_in <error file> — check the op sign-in until it works. After each failure, show the
+# last op error and a hint, then wait for Enter. Return 1 when the user presses Ctrl+C or the terminal has no input.
+retry_until_signed_in() {
+  local error_file=$1 skipped=false
+  trap 'skipped=true' INT
+  until op_signed_in "$error_file"; do
+    [ "$skipped" = false ] || break
+    explain_op_error "$error_file"
+    echo "Press Enter to try again, or Ctrl+C to skip this step."
+    run_interactive read -r _ || skipped=true
+    [ "$skipped" = false ] || break
+  done
+  trap - INT
+  [ "$skipped" = false ]
+}
+
+# op_signed_in <error file> — succeed when op can list the vaults. Show the op errors and keep them in <error file>.
+# Some Macs list the account by another address: also accept one account and op vault list with no --account.
 op_signed_in() {
-  command -v op > /dev/null && op vault list --account "$OP_ACCOUNT" > /dev/null 2>&1 < /dev/null
+  : > "$1"
+  run_op "$1" op vault list --account "$OP_ACCOUNT" && return 0
+  [ "$(op account list --format=json 2>/dev/null < /dev/null | grep -c '"url"')" -eq 1 ] || return 1
+  run_op "$1" op vault list
+}
+
+# run_op <error file> <op command...> — run op on the terminal. Hide the vault list. Show stderr and add it to <error file>.
+run_op() {
+  local error_file=$1 rc part
+  shift
+  part="$(mktemp)"
+  run_interactive "$@" > /dev/null 2> "$part"
+  rc=$?
+  cat "$part" >&2
+  cat "$part" >> "$error_file"
+  rm -f "$part"
+  return "$rc"
+}
+
+# explain_op_error <error file> — print the last op error line and a hint for a known error. op errors hold no secret.
+explain_op_error() {
+  local line
+  line="$(grep -i 'error' "$1" | tail -n 1)"
+  [ -n "$line" ] || line="$(tail -n 1 "$1")"
+  echo "1Password CLI: the check failed. Last op error: ${line:-none}"
+  case "$line" in
+    *"authorization timeout"* | *"authorization prompt dismissed"*)
+      echo "Hint: click Authorize in the 1Password window that asks about this terminal." ;;
+    *"connecting to desktop app"* | *"integration"*)
+      echo "Hint: open 1Password > Settings > Developer and turn on \"Integrate with 1Password CLI\"." ;;
+    *"account"*"not found"* | *"no account found"* | *"found no accounts"*)
+      echo "Hint: run \`op account list\` and check the sign-in address ($OP_ACCOUNT)." ;;
+  esac
 }
 
 claude_signed_in() {
