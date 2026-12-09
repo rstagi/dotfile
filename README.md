@@ -4,8 +4,10 @@
 
 On a new Mac, open Terminal and run:
 ```bash
-curl -fsSL https://raw.githubusercontent.com/rstagi/dotfile/main/bootstrap.sh | bash
+bash -c "$(curl -fsSL https://raw.githubusercontent.com/rstagi/dotfile/main/bootstrap.sh)"
 ```
+
+Use `bash -c` as above. `curl … | bash` also works, but then the script must find your terminal for the sign-ins. To pass an option, add `bootstrap <option>` after the closing quote, for example `bash -c "$(curl …)" bootstrap --dry-run`.
 
 The setup has two stages:
 

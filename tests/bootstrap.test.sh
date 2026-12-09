@@ -45,7 +45,11 @@ fake "$LIB" brew '[ "$1" = shellenv ] && printf "export PATH=\"%s:\$PATH\"\n" "$
 fake "$LIB" claude '
 case "$1 $2" in
   "auth status") if [ -f "$HOME/state/claude.auth" ]; then echo "{\"loggedIn\": true}"; else echo "{\"loggedIn\": false}"; exit 1; fi ;;
-  "auth login") touch "$HOME/state/claude.auth" ;;
+  "auth login")
+    # Log the device of stdin. /dev/tty here means the kqueue bug: Bun fails with EINVAL on it.
+    tty > "$HOME/state/claude.stdin" 2>/dev/null
+    [ -f "$HOME/state/claude.loginfail" ] && exit 1
+    touch "$HOME/state/claude.auth" ;;
 esac'
 # The fake op succeeds from call number $(cat $HOME/state/op.after) on. It prints a fake secret: it must not show.
 fake "$LIB" op '
@@ -76,6 +80,18 @@ run_bootstrap() {
     BELUGA_APP="$home/Applications/Beluga.app" ONEPASSWORD_APP="$home/Applications/1Password.app" \
     BOOTSTRAP_POLL_SECONDS=0 BOOTSTRAP_MAX_POLLS=20 BOOTSTRAP_TTY=/dev/null \
     /bin/bash "$ROOT/bootstrap.sh" "$@" > "$TMP/out" 2>&1 < /dev/null
+  RC=$?
+  OUT="$(<"$TMP/out")"
+}
+
+# run_in_terminal <tty|pipe> — run bootstrap.sh in a new pseudo-terminal, with no BOOTSTRAP_TTY. Sets RC and OUT.
+# tty: stdin is the terminal (bash -c "$(curl ...)"). pipe: the script comes on stdin (curl | bash).
+run_in_terminal() {
+  local home="$TMP/home" command="/bin/bash '$ROOT/bootstrap.sh'"
+  [[ "$1" == pipe ]] && command="cat '$ROOT/bootstrap.sh' | /bin/bash"
+  script -q /dev/null env -i HOME="$home" PATH="$FAKE:$SYSTEM_PATH" BREW_BIN="$home/homebrew/bin/brew" \
+    BELUGA_APP="$home/Applications/Beluga.app" ONEPASSWORD_APP="$home/Applications/1Password.app" \
+    BOOTSTRAP_POLL_SECONDS=0 BOOTSTRAP_MAX_POLLS=20 /bin/bash -c "$command" > "$TMP/out" 2>&1 < /dev/null
   RC=$?
   OUT="$(<"$TMP/out")"
 }
@@ -122,6 +138,29 @@ assert_eq "$(calls claude | grep -c 'auth login')" 0 "the second run does not st
 assert_eq "$(calls beluga | grep -cE 'project add|chat start')" 0 "the second run adds no project and starts no chat"
 assert_eq "$(grep -c 'brew shellenv' "$TMP/home/.zprofile")" 1 "the second run does not add brew shellenv again"
 assert_contains "$OUT" "chat-123" "the second run prints the chat id of the first run"
+
+echo "bootstrap: claude auth login gets the real terminal device, never /dev/tty"
+for mode in tty pipe; do
+  rm -f "$TMP/home/state/claude.auth" "$TMP/home/state/claude.stdin"
+  run_in_terminal "$mode"
+  assert_exit "$RC" 0 "the bootstrap succeeds when stdin is a $mode"
+  assert_contains "$(cat "$TMP/home/state/claude.stdin" 2>/dev/null)" "/dev/ttys" "stdin is a $mode: claude auth login reads a real terminal device"
+done
+
+echo "bootstrap: a failed claude auth login stops with a clear message"
+rm -f "$TMP/home/state/claude.auth"
+touch "$TMP/home/state/claude.loginfail"
+run_bootstrap
+assert_exit "$RC" 1 "the bootstrap exits 1 when claude auth login fails"
+assert_contains "$OUT" 'Run `claude auth login` in this terminal, then run the bootstrap again.' "the bootstrap tells the user to sign in by hand"
+# The user signs in by hand. The next run skips the step.
+touch "$TMP/home/state/claude.auth"
+reset_calls
+run_bootstrap
+assert_exit "$RC" 0 "the next run succeeds after the sign-in by hand"
+assert_contains "$OUT" "Already done: Claude Code is installed and signed in" "the next run skips the Claude step"
+assert_eq "$(calls claude | grep -c 'auth login')" 0 "the next run does not start claude auth login"
+rm -f "$TMP/home/state/claude.loginfail"
 
 echo "bootstrap: --skip-1password skips the 1Password step"
 reset_home
