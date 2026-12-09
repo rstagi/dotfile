@@ -39,12 +39,41 @@ exit 0
 EOF
 chmod +x "$TMP/fake/brew" "$TMP/fake/git"
 # Each fake below only logs its arguments. Host chsh, curl, hdiutil and xattr change the user session or the system.
-for name in chsh curl hdiutil xattr node npm nvm pyenv terraform gcloud gh claude; do
+for name in chsh curl hdiutil xattr node npm nvm pyenv terraform gcloud gh codex; do
   printf '#!/bin/sh\nprintf "%%s\\n" "$*" >> "$HOME/%s.calls"\n' "$name" > "$TMP/fake/$name"
   chmod +x "$TMP/fake/$name"
 done
+# The fake claude keeps its MCP server names in $HOME/claude.mcp. "mcp get" fails for a missing name.
+cat > "$TMP/fake/claude" <<'EOF'
+#!/bin/sh
+printf '%s\n' "$*" >> "$HOME/claude.calls"
+if [ "$1" = mcp ] && [ "$2" = get ]; then
+  grep -qxF "$3" "$HOME/claude.mcp" 2>/dev/null
+  exit
+fi
+if [ "$1" = mcp ] && [ "$2" = add ]; then
+  shift 2
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --scope|--transport|--header) shift 2 ;;
+      *) printf '%s\n' "$1" >> "$HOME/claude.mcp"; break ;;
+    esac
+  done
+fi
+exit 0
+EOF
+# The fake op prints SECRET-<item> for "op read op://Remote Agents/<item>/credential".
+# It fails for each item in $HOME/op.missing. Its log has no key.
+cat > "$TMP/fake/op" <<'EOF'
+#!/bin/sh
+item="$(printf '%s' "$2" | sed 's#^op://Remote Agents/##; s#/credential$##; s# #-#g')"
+printf '%s %s\n' "$1" "$item" >> "$HOME/op.calls"
+grep -qxF "$item" "$HOME/op.missing" 2>/dev/null && exit 1
+printf 'SECRET-%s\n' "$item"
+EOF
+chmod +x "$TMP/fake/claude" "$TMP/fake/op"
 # Stop the test when a host command comes before its fake on PATH.
-for name in chsh curl hdiutil xattr; do
+for name in chsh curl hdiutil xattr op claude codex; do
   found="$(env -i PATH="$TMP/fake:$SYSTEM_PATH" /bin/bash -c "command -v $name")"
   [[ "$found" == "$TMP/fake/$name" ]] || { print -u2 "The fake $name must be first on PATH. Found: $found"; exit 1; }
 done
@@ -61,7 +90,7 @@ run_installer() {
   ERR="$(<"$TMP/err")"
 }
 calls() { cat "$TMP/home/$1.calls" 2>/dev/null; }
-reset_calls() { rm -f "$TMP/home"/*.calls; }
+reset_calls() { rm -f "$TMP/home"/*.calls(N); }
 
 # reset_home — make a new sandbox HOME. Its dotfile folder has each file that a configure step uses.
 reset_home() {
@@ -345,6 +374,52 @@ assert_contains "$(<"$TMP/out")" "Beluga is already installed" "beluga reports t
 for name in curl hdiutil; do
   printf '#!/bin/sh\nprintf "%%s\\n" "$*" >> "$HOME/%s.calls"\n' "$name" > "$TMP/fake/$name"
 done
+
+echo "install: the MCP step adds each server to Claude Code and Codex"
+MCP_NAMES=$'agentweb\nbrowseros-neo\ncontext7\ndatadog\ngranola\nnotion\nopenaiDeveloperDocs\nparallel-search\nposthog\nratel\nslack\nvibeflow'
+codex_servers() { sed -n 's/^\[mcp_servers\.\(.*\)\]$/\1/p' "$TMP/home/.codex/config.toml" | LC_ALL=C sort; }
+claude_servers() { LC_ALL=C sort "$TMP/home/claude.mcp" 2>/dev/null; }
+reset_home
+reset_calls
+run_step configure_mcp_servers
+assert_exit "$RC" 0 "the MCP step succeeds"
+assert_eq "$(claude_servers)" "$MCP_NAMES" "Claude Code gets each MCP server"
+assert_eq "$(codex_servers)" "$MCP_NAMES" "Codex gets each MCP server"
+assert_contains "$(calls claude)" "mcp add --scope user context7 -- npx -y @upstash/context7-mcp --api-key SECRET-Context7-API-Key" "Claude Code gets the context7 key as an argument"
+assert_contains "$(calls claude)" "mcp add --scope user --transport http agentweb https://mcp.agentweb.us/mcp --header Authorization: Bearer SECRET-AgentWeb-API-Key" "Claude Code gets the agentweb key as a header"
+assert_contains "$(calls claude)" "mcp add --scope user --transport http notion https://mcp.notion.com/mcp"$'\n' "an OAuth server has no header"
+codex_config="$(<"$TMP/home/.codex/config.toml")"
+assert_contains "$codex_config" $'[mcp_servers.context7]\ncommand = "npx"\nargs = ["-y", "@upstash/context7-mcp", "--api-key", "SECRET-Context7-API-Key"]' "Codex gets the context7 command"
+assert_contains "$codex_config" $'[mcp_servers.parallel-search]\nurl = "https://search.parallel.ai/mcp"\nhttp_headers = { Authorization = "Bearer SECRET-Parallel-API-Key" }' "Codex gets the parallel-search header"
+assert_contains "$codex_config" $'[mcp_servers.datadog]\nurl = "https://mcp.datadoghq.eu/v1/mcp?toolsets=all"\n' "Codex gets the datadog url"
+assert_eq "$(cat "$TMP/out" "$TMP/err" | grep -c SECRET)" 0 "no key shows in the output"
+assert_contains "$(<"$TMP/out")" "Sign in to the OAuth MCP servers on this Mac: notion granola posthog ratel datadog slack vibeflow" "the step lists the OAuth servers"
+before="$(tree_snapshot)"
+reset_calls
+run_step configure_mcp_servers
+assert_exit "$RC" 0 "the second MCP step succeeds"
+assert_eq "$(calls claude | grep -c 'mcp add')" 0 "the second run adds nothing to Claude Code"
+assert_eq "$(tree_snapshot)" "$before" "the second run does not change the Codex config"
+assert_eq "$(calls op)" "" "the second run reads no key"
+
+echo "install: a missing key skips only its MCP server"
+reset_home
+reset_calls
+print -r -- Context7-API-Key > "$TMP/home/op.missing"
+run_step configure_mcp_servers
+assert_exit "$RC" 0 "the MCP step succeeds with a missing key"
+assert_eq "$(claude_servers)" "$(print -r -- "$MCP_NAMES" | grep -vx context7)" "Claude Code gets every server but context7"
+assert_eq "$(codex_servers)" "$(print -r -- "$MCP_NAMES" | grep -vx context7)" "Codex gets every server but context7"
+assert_contains "$ERR" "Warning: MCP context7: no key" "the step warns about the missing key"
+assert_eq "$(cat "$TMP/out" "$TMP/err" | grep -c SECRET)" 0 "no key shows in the output"
+
+echo "install: the key env var wins over 1Password"
+reset_home
+reset_calls
+run_step 'AW_API_KEY=ENV-SECRET-aw; configure_mcp_servers'
+assert_contains "$(<"$TMP/home/.codex/config.toml")" 'Authorization = "Bearer ENV-SECRET-aw"' "agentweb uses AW_API_KEY"
+assert_eq "$(calls op | grep -c AgentWeb)" 0 "agentweb does not read 1Password when AW_API_KEY is set"
+assert_eq "$(cat "$TMP/out" "$TMP/err" | grep -c SECRET)" 0 "no key shows in the output"
 
 echo "install: the full interactive install is idempotent"
 reset_home

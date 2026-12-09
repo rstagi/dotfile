@@ -20,7 +20,7 @@ Install one or more packages, list them, or preview an install:
 
 The full install runs `brew bundle` on the [Brewfile](Brewfile), then the configured packages of `install.sh`.
 
-**Apps (Brewfile casks):** Claude (`claude`), ChatGPT (`chatgpt`), Superhuman (`superhuman`), Granola (`granola`), BrowserOS (`browseros`), Grok Bot (`grok-bot`), Google Chrome (`google-chrome`), Rectangle (`rectangle`), Raycast (`raycast`), Ghostty (`ghostty`), Slack (`slack`), App Cleaner (`app-cleaner`), Spotify (`spotify`), Telegram (`telegram`), WhatsApp (`whatsapp`).
+**Apps (Brewfile casks):** Claude (`claude`), ChatGPT (`chatgpt`), Superhuman (`superhuman`), Granola (`granola`), Grok Bot (`grok-bot`), Google Chrome (`google-chrome`), Rectangle (`rectangle`), Raycast (`raycast`), Ghostty (`ghostty`), Slack (`slack`), App Cleaner (`app-cleaner`), Spotify (`spotify`), Telegram (`telegram`), WhatsApp (`whatsapp`).
 
 **CLI tools (Brewfile):** Codex (`codex` cask), ripgrep, fd, yq, lazygit, uv, pnpm, bun (`oven-sh/bun/bun`), awscli.
 
@@ -39,7 +39,7 @@ The full install runs `brew bundle` on the [Brewfile](Brewfile), then the config
 - `1password`: 1Password and its CLI (`1password`, `1password-cli` casks)
 - `tailscale`: Tailscale (`tailscale-app` cask), MagicDNS off
 - `claude-code`: Claude Code CLI (official install script)
-- `claude-config`: Claude, Codex and Grok agent config, shared skills, MCP servers (context7, parallel-search)
+- `claude-config`: Claude, Codex and Grok agent config, shared skills, and the MCP servers of `MCP_SERVERS` in `install.sh` for Claude Code and Codex. Key servers read their key from 1Password. OAuth servers need a sign-in on each Mac
 - `grok`: Grok Build CLI (official install script)
 - `beluga`: Beluga app from the latest [GitHub release](https://github.com/beluga-labs/beluga/releases) (no cask)
 
@@ -97,6 +97,10 @@ Finally, configure the browser extension to use the 1Password app instead of the
 ### Beluga
 
 Beluga is not notarized. The installer removes the quarantine attribute, so the first open works. If macOS still blocks the app, right-click Beluga.app in Applications and select Open, or run `xattr -dr com.apple.quarantine /Applications/Beluga.app`.
+
+### BrowserOS neo
+
+Install BrowserOS neo by hand. It has no cask.
 
 ### RunCat
 

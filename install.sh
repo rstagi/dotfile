@@ -10,6 +10,23 @@ BREWFILE="$SCRIPT_DIR/Brewfile"
 [ -f "$BREWFILE" ] || BREWFILE="$HOME/dotfile/Brewfile"
 BELUGA_APP="${BELUGA_APP:-/Applications/Beluga.app}"
 BELUGA_RELEASE_API="https://api.github.com/repos/beluga-labs/beluga/releases/latest"
+# MCP servers for Claude Code and Codex: "<name>|<http|stdio>|<url or command>|<auth>|<1Password ref>|<key env var>".
+# <auth> is key, oauth or none. A key server gets its key as a literal Bearer header (http) or as the
+# last command argument (stdio): agents do not inherit shell secrets. The key env var wins over 1Password.
+MCP_SERVERS=(
+  "context7|stdio|npx -y @upstash/context7-mcp --api-key|key|op://Remote Agents/Context7 API Key/credential|"
+  "parallel-search|http|https://search.parallel.ai/mcp|key|op://Remote Agents/Parallel API Key/credential|PARALLEL_API_KEY"
+  "agentweb|http|https://mcp.agentweb.us/mcp|key|op://Remote Agents/AgentWeb API Key/credential|AW_API_KEY"
+  "notion|http|https://mcp.notion.com/mcp|oauth||"
+  "granola|http|https://mcp.granola.ai/mcp|oauth||"
+  "posthog|http|https://mcp.posthog.com/mcp|oauth||"
+  "ratel|http|https://app.ratel.sh/api/mcp|oauth||"
+  "datadog|http|https://mcp.datadoghq.eu/v1/mcp?toolsets=all|oauth||"
+  "slack|http|https://mcp.slack.com/mcp|oauth||"
+  "vibeflow|http|https://tool.vibeflow.ai/mcp|oauth||"
+  "browseros-neo|http|http://127.0.0.1:9010/mcp|none||"
+  "openaiDeveloperDocs|http|https://developers.openai.com/mcp|none||"
+)
 REQUESTED_PACKAGES=()
 INTERACTIVE_MODE=true
 DRY_RUN=false
@@ -153,7 +170,7 @@ preview_package() {
     claude-code) echo "  curl -fsSL https://claude.ai/install.sh | bash (skipped when claude is on PATH)" ;;
     claude-config)
       echo "  Link ~/.claude/{agents,skills,CLAUDE.md}, ~/.codex/AGENTS.md and ~/.grok/AGENTS.md"
-      echo "  Share the agent skills; add the context7 and parallel-search MCP servers"
+      echo "  Share the agent skills; add each MCP server of MCP_SERVERS to Claude Code and Codex"
       ;;
     grok) echo "  curl -fsSL https://x.ai/cli/install.sh | bash (skipped when grok is on PATH)" ;;
     beluga)
@@ -669,19 +686,13 @@ install_claude_config() {
       mv "$tmp_config" "$codex_config"
     fi
 
-    # Add MCP servers (idempotent — auth handled manually per device)
-    local mcp_list
-    mcp_list=$(claude mcp list --scope user 2>/dev/null)
-    grep -q context7 <<< "$mcp_list" || \
-      claude mcp add --scope user context7 -- npx -y @upstash/context7-mcp
-
-    configure_parallel_search
+    configure_mcp_servers
 
     # Built-in "You should know" observer plugin (off by default)
     grep -q '"cc-plugin-you-should-know@builtin": true' "$HOME/.claude/settings.json" 2>/dev/null || \
       claude plugin enable cc-plugin-you-should-know@builtin --scope user
 
-    echo "Agent config installed (Claude Code, Codex, Ratel Local, MCP servers)"
+    echo "Agent config installed (Claude Code, Codex, Grok, MCP servers)"
   }
 
   if [ "$INTERACTIVE_MODE" = true ]; then
@@ -694,25 +705,81 @@ install_claude_config() {
   fi
 }
 
-# Parallel web search MCP (https://search.parallel.ai/mcp) for Claude Code, Codex and Ratel Local.
-# Key: 1Password "Parallel API Key" (or $PARALLEL_API_KEY), written as a literal header since
-# agents don't inherit shell secrets. Idempotent per agent.
-configure_parallel_search() {
-  local url="https://search.parallel.ai/mcp" key
-  key="${PARALLEL_API_KEY:-$(op read "op://Remote Agents/Parallel API Key/credential" 2>/dev/null)}"
-  if [ -z "$key" ]; then
-    echo "parallel-search: no key (1Password 'Parallel API Key' or \$PARALLEL_API_KEY) — skipped" >&2
-    return 0
+# configure_mcp_servers — add each server of MCP_SERVERS to Claude Code and Codex.
+# Skip a server that the agent already has. Skip a key server with no key and print a warning.
+# Never print a key.
+configure_mcp_servers() {
+  local entry name transport target auth key_ref key_env key need_claude need_codex
+  local codex_config="$HOME/.codex/config.toml" oauth_servers=()
+  mkdir -p "$HOME/.codex" && touch "$codex_config"
+  for entry in "${MCP_SERVERS[@]}"; do
+    IFS='|' read -r name transport target auth key_ref key_env <<< "$entry"
+    [ "$auth" = oauth ] && oauth_servers+=("$name")
+    need_claude=false need_codex=false
+    claude mcp get "$name" &> /dev/null || need_claude=true
+    grep -qxF "[mcp_servers.$name]" "$codex_config" || need_codex=true
+    if [ "$need_claude" = false ] && [ "$need_codex" = false ]; then
+      echo "MCP $name: already configured"
+      continue
+    fi
+    key=""
+    if [ "$auth" = key ]; then
+      key="$(mcp_key "$key_ref" "$key_env")"
+      if [ -z "$key" ]; then
+        echo "Warning: MCP $name: no key (1Password '$key_ref'${key_env:+ or \$$key_env}). Skipped." >&2
+        continue
+      fi
+    fi
+    if [ "$need_claude" = true ]; then
+      add_claude_mcp "$name" "$transport" "$target" "$key" && echo "MCP $name: added to Claude Code"
+    fi
+    if [ "$need_codex" = true ]; then
+      add_codex_mcp "$name" "$transport" "$target" "$key" "$codex_config" && echo "MCP $name: added to Codex"
+    fi
+    # Ratel Local gets only parallel-search.
+    if [ "$name" = parallel-search ] && command -v ratel-local &> /dev/null && ! ratel-local mcp get "$name" &> /dev/null; then
+      ratel-local mcp add --transport http --header "Authorization: Bearer $key" "$name" "$target" > /dev/null
+    fi
+  done
+  echo "Sign in to the OAuth MCP servers on this Mac: ${oauth_servers[*]} (Claude Code: /mcp; Codex: codex mcp login <name>)"
+}
+
+# mcp_key <1Password ref> <env var> — print the key from the env var, else from 1Password. Print nothing when both are empty.
+mcp_key() {
+  if [ -n "$2" ] && [ -n "${!2:-}" ]; then
+    printf '%s' "${!2}"
+  else
+    op read "$1" 2>/dev/null
   fi
-  claude mcp get parallel-search &> /dev/null || \
-    claude mcp add --scope user --transport http parallel-search "$url" --header "Authorization: Bearer $key"
-  if command -v codex &> /dev/null && ! grep -q '^\[mcp_servers\.parallel-search\]' "$HOME/.codex/config.toml" 2>/dev/null; then
-    printf '\n[mcp_servers.parallel-search]\nurl = "%s"\nhttp_headers = { Authorization = "Bearer %s" }\n' \
-      "$url" "$key" >> "$HOME/.codex/config.toml"
+}
+
+# add_claude_mcp <name> <http|stdio> <url or command> <key> — add the server to Claude Code at user scope.
+add_claude_mcp() {
+  local command_words=()
+  if [ "$2" = stdio ]; then
+    read -r -a command_words <<< "$3"
+    claude mcp add --scope user "$1" -- "${command_words[@]}" ${4:+"$4"} > /dev/null
+  else
+    claude mcp add --scope user --transport http "$1" "$3" ${4:+--header "Authorization: Bearer $4"} > /dev/null
   fi
-  if command -v ratel-local &> /dev/null && ! ratel-local mcp get parallel-search &> /dev/null; then
-    ratel-local mcp add --transport http --header "Authorization: Bearer $key" parallel-search "$url"
-  fi
+}
+
+# add_codex_mcp <name> <http|stdio> <url or command> <key> <config> — append a [mcp_servers.<name>] table to <config>.
+add_codex_mcp() {
+  local command_words=() word args=""
+  {
+    printf '\n[mcp_servers.%s]\n' "$1"
+    if [ "$2" = stdio ]; then
+      read -r -a command_words <<< "$3"
+      for word in "${command_words[@]:1}" ${4:+"$4"}; do
+        args="${args:+$args, }\"$word\""
+      done
+      printf 'command = "%s"\nargs = [%s]\n' "${command_words[0]}" "$args"
+    else
+      printf 'url = "%s"\n' "$3"
+      [ -z "$4" ] || printf 'http_headers = { Authorization = "Bearer %s" }\n' "$4"
+    fi
+  } >> "$5"
 }
 
 # Grok Build CLI. The Grok Bot app is a Brewfile entry (grok-bot).
