@@ -25,8 +25,9 @@ Fight entropy. Leave the code better than you found it.
 ## Pull requests and proof of work
 
 - Always open a PR as a draft (`gh pr create --draft`). A human marks it ready. Never run `gh pr ready`.
-- Never post a PR review before a human approves it in chat. This rule also applies to headless runs: write the review to a file and do not post it.
-- Always produce proof of work for a PR: screenshots, screen recordings or terminal sessions of an actual run. A terminal GIF of the program at work is good proof. A recording that only shows a test suite or a unit test run is not proof.
+- Post a PR review with no human approval only when all deterministic checks pass: CI is green, and the local checks and the verify skill pass. When a check fails or is pending, or a hard block is open, stop and ask a human in chat before you post. A headless run that cannot ask writes the review to a file and does not post it.
+- Never merge a PR.
+- Always produce proof of work for a PR, from the run of the repository verify skill: screenshots, screen recordings or terminal sessions of an actual run. A terminal GIF of the program at work is good proof. A recording that only shows a test suite or a unit test run is not proof.
 - Attach the visual proof to the PR description, in one `## Proof` section. Convert each recording to a GIF. Never show secrets or real user data.
 
 ## GitHub
@@ -41,11 +42,16 @@ At the end of each plan give me a list of unresolved questions, if any. Make the
 
 - When working on the frontend, TDD is not mandatory unless working on business logic.
 - For everything else, including backend, business logic, and libraries, use the tdd skill.
+- Prefer the test that is hardest to fool: end-to-end tests of real user flows first, then property tests, then differential tests for migrations and rewrites. See `~/dotfile/CODING_STANDARDS.md` → Test types.
+- Never skip a flaky test. Never add a sleep or a retry to make it pass. Find the root cause. When you cannot find it, remove the test and write the reason in the commit message and in the PR description.
 
 ## Running Tests Locally
 
 - NEVER run the full test suite locally. The CI checks of the PR run it.
 - Run only the targeted tests of the change: one test file, one test target or one test filter.
+- Each repository has a `verify` skill in `.claude/skills/verify/`. It starts the app and smoke-tests the changed behavior from end to end. Run it before each commit and before each PR. When a repository has no verify skill, propose one (the `verify-template` skill).
+- Before each PR, run the build, the lint, the targeted tests and the verify skill. Run the cheap checks first. Never open a PR when a local check fails.
+- When a check still fails after 3 fix rounds, stop and ask a human.
 - This rule applies to PR reviews too. Build the project and exercise the changed behavior by hand, but do not run the full test suite again. Read the CI checks of the PR (`gh pr checks`) for the full-suite result.
 
 ## Backend vs Frontend in Monorepos
@@ -67,6 +73,7 @@ Goal: top-down reading style. See high-level first, then dive into details. For 
 
 - Do not mention Claude Code or Codex in commit messages.
 - Never add Co-Authored-By agent lines.
+- End each commit with a trailer `Verified-by: <verify|code-review|pr-review|tests|none>` (comma-separated for more than one value). With `none`, add a line `Unverified: <reason>`. See `~/dotfile/CODING_STANDARDS.md` → Commit stamp.
 
 ## External Libraries
 

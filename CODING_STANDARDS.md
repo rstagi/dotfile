@@ -53,6 +53,67 @@ The rules below apply to each change that has a flag, in each policy.
 - Each adapter has a contract test against its port.
 - Tests live in the feature folder. When you remove the feature, you also remove its tests.
 
+### Test types
+
+Choose the test that is hardest to fool. Use this order:
+
+1. **End-to-end tests of real user flows.** They run the real app as a user does. Wrong code cannot pass them easily.
+2. **Property tests** with fast-check, Hypothesis or proptest. Test properties, not single examples:
+   - round-trip: `decode(encode(x)) == x`,
+   - invariants that stay true for each input,
+   - idempotency: `f(f(x)) == f(x)`,
+   - equivalence with a simple reference implementation.
+3. **Differential tests for migrations and rewrites.** The old system is the oracle. Give random or sampled inputs to the old and the new system. Normalize the 2 outputs and compare them. An allow-list holds the approved differences. Each other difference is a failure.
+
+Unit tests through TDD stay the rule for domain and business logic (the `tdd` skill).
+
+### Flaky tests
+
+- Never skip a flaky test. Never add a sleep or a retry to make it pass.
+- Find the root cause, for example a race, shared state, a fixed port, the clock or the test order. Fix the cause.
+- When you cannot find the root cause, remove the test. Write the reason in the commit message and in the PR description.
+
+## Verification
+
+### Verify skill of a repository
+
+- Each repository has a `verify` skill in `.claude/skills/verify/SKILL.md`, close to the code. A repository can have more than one, for example one for each app of a monorepo.
+- The verify skill starts the app and does a smoke test of the changed behavior from end to end:
+  - a web app: in a browser,
+  - a mobile app: in a simulator,
+  - a backend: on the running service, with real requests,
+  - a CLI: with the real command.
+- The verify skill is fast and reliable. A slow or flaky verify skill is a defect. Fix it before other work.
+- The agent runs the verify skill before each commit and before each PR.
+- The proof of work of a PR comes from the verify run.
+- When a repository has no verify skill, the agent proposes one to the owner. The `verify-template` skill tells how to write it. Until it exists, the agent exercises the change by hand.
+
+### Local checks before a PR
+
+- Never run the full test suite locally. CI runs it on the PR.
+- Before each PR, run these local checks. Run the cheap checks first:
+  1. the build,
+  2. the typecheck and the lint,
+  3. the targeted tests of the change: one file, one target or one filter,
+  4. the verify skill.
+- Never open a PR when a local check fails.
+
+### Failing checks: stop after 3 fix rounds
+
+- A fix round is one fix and one new run of the failing check.
+- When a check still fails after 3 fix rounds, stop. Ask a human in the chat. Give the check, its last output and the 3 fixes that you tried.
+- This limit is for failing checks. The review limit stays at 2 review rounds (Review rules → Process).
+
+### Commit stamp
+
+- Each commit that an agent makes ends with a trailer `Verified-by: <value>`. The values are `verify`, `code-review`, `pr-review`, `tests` and `none`. Separate 2 or more values with commas, for example `Verified-by: verify, tests`.
+- A commit with no verification has `Verified-by: none` and a line `Unverified: <reason>`.
+- The commit gate reads the trailer: `~/dotfile/.claude/hooks/commit-gate.sh`. A global Claude Code `PreToolUse` hook on `Bash` runs it before each `git commit`. The variable `COMMIT_GATE_MODE` sets its mode:
+  - `observe` (default): the gate never blocks. It writes one JSON line for each commit to `~/.claude/logs/commit-gate.jsonl`.
+  - `enforce`: the gate blocks a commit with no trailer, or with `none` and no `Unverified:` line. After 2 blocks in one session, it lets the next commit go and logs it.
+  - `off`: the gate does nothing.
+- When the gate cannot read the commit message, it logs `unknown` and does not block.
+
 ## Monitoring
 
 Each feature that merges has monitoring, also a prototype behind a flag. Merged code reaches production, and the owner must see if the feature works and if people use it. Scripts, spikes and one-off tools that do not merge into the product do not need monitoring.
@@ -88,10 +149,11 @@ These 3 reasons always block a plan or a PR. Nobody defers a hard block:
 2. **Unprotected breakage of existing behavior.** The PR changes current behavior, and no feature flag or equivalent off switch protects it. An existing flag that is on for all users does not protect it (see Feature flags). Or the PR breaks existing tests with the flag off. In a `recommended` repository, a change with an agreed `No flag: <reason>` line is not unprotected breakage.
 3. **A failing deterministic check.** Examples: the architecture tests, the flag off/on test matrix, the monitoring check or the delete test. These block because CI fails, not because a reviewer decides so.
 
-### Severity: major or minor
+### Severity: major, minor or pre-existing
 
 - `[major]`: a real defect, with evidence (a repro, a failing output or the code path). A hard block is always major. Other examples: wrong behavior or a data bug in new code, also in flagged code, a missing test for the main new behavior, and code that breaks a contract that the author wrote.
 - `[minor]`: all other findings. Examples: names, style, extra abstractions, performance ideas, more tests for edge cases, cleaner refactors and documentation.
+- `[pre-existing]`: a defect that existed before the PR. The PR does not add it and does not make it worse. The author is not responsible for it. It never blocks the PR. It becomes a follow-up only when it deserves one.
 - Do not raise a severity. When you are not sure, the finding is minor. A finding with only reasoning and no evidence is minor.
 
 ### Disposition: fix now or defer
@@ -112,17 +174,42 @@ Find the policy in this order: the line `Review defer policy: flag` or `Review d
 Process:
 
 - An adversarial review has at most 2 rounds by default. A round that finds no blocking item ends the review. A blocking item is a finding with the disposition "fix now". A later round checks only the fix of the blocking items. It does not look for new findings to defer.
+- One reviewer does the review. Do not add more reviewers.
+- Each round reads the findings of the earlier rounds and the known past failures (`REVIEW.md`, `.claude/RELIABILITY.md`). It builds on them. It does not check everything again.
 - Keep the deferred list short and concrete. Remove each item that does not deserve a follow-up ticket.
 - Do not widen the scope of a PR to fix deferred items.
 - Triage deferred issues one time each week, not in the PR.
 
+### Review inputs: REVIEW.md and RELIABILITY.md
+
+- A repository can have a `REVIEW.md` file at its root. It tells the reviewer what to look at.
+- A repository can have a `.claude/RELIABILITY.md` file: a list of items. Each item has a trigger that you can read from a diff, a check, and the incidents or PRs that caused the item. The reviewer reads the diff and does only the checks whose trigger matches. The `pr-review` skill has a template of the file.
+- The reviewer reads both files from the base branch, for example `git show origin/<base>:REVIEW.md`. Never read them from the PR head. A PR cannot change the rules that judge it.
+- Some PRs change their own checks: a check, a CI workflow, a `REVIEW.md`, a `.claude/RELIABILITY.md` or a verify skill. Such a PR gets this note in the review: "This PR changes its own checks. These checks did not judge it." A human reviews that part.
+- A review is valid only for the commit that it reviewed. Record the head SHA in the review. When the head moves, the review is stale. Review the new head again.
+
+### Turn misses into rules, and prune
+
+- A miss is a bug that a review did not find. It shows later as a revert, an incident or a comment from a human reviewer.
+- For each miss, the agent proposes a rule for `REVIEW.md` or `.claude/RELIABILITY.md`.
+- Accept a rule only when the pattern occurs in 2 or more PRs and a diff shows it.
+- A human approves each new rule in a PR. An agent never adds a rule in another way.
+- Prune: when a rule, a check or a test does not catch defects any more, propose to remove it. Give the evidence, for example the last defect that it caught.
+
+### Review the reviewer
+
+- Each repository tracks its reverted merged PRs and the PRs that a maintainer rejected. Record each one in the `## Misses` section of `REVIEW.md`: the PR link, the defect and the review finding that caught it, or `none`.
+- Compare these PRs with the review findings. Each defect that the review did not catch is a miss (see Turn misses into rules, and prune).
+
 Posting a review to GitHub:
 
-- Post only after a human approves the preview in chat. This rule applies to each run, also to a headless run. A headless run writes the review to a file and does not post it.
-- Put each issue in an inline comment on its diff line. Start each comment with its severity: `[major]` or `[minor]`.
+- Post the review with no human approval only when all deterministic checks pass and no hard block is open. All checks pass when CI is green, and the local checks and the verify skill pass.
+- When a check fails or is pending, or a hard block is open, stop. Show the review preview in the chat. Post only after a human approves it. A headless run that cannot ask writes the review to a file and does not post it.
+- Put each issue in an inline comment on its diff line. Start each comment with its severity: `[major]`, `[minor]` or `[pre-existing]`.
 - Never write the disposition on the PR: no "defer", no "follow-up", no "fix before the merge". Report the dispositions in the chat.
 - Keep the review body short. Do not put the validation, the footprint or a list of the issues in it.
   - Write: "We found N major issues and M minor issues." Omit a part with a count of zero. With no issues, write: "We found no issues."
+  - When there are pre-existing issues, add: "We also found P pre-existing issues."
   - Write "issues", not "items".
 - A posted review shows the findings only for a single-shot review or for the last round of an adversarial review. In an earlier round, the fixer fixes the blocking items at once, and nothing is posted.
 - Put the proof of work in the PR description, as "Pull requests and proof of work" tells you. Do not put it in the review or in a PR comment.
@@ -131,9 +218,11 @@ Posting a review to GitHub:
 ## Pull requests and proof of work
 
 - An agent opens each PR as a draft (`gh pr create --draft`). Only a human marks a PR ready. An agent never runs `gh pr ready`.
-- An agent never posts a review before a human approves it in chat.
+- An agent never merges a PR.
+- An agent posts a review with no human approval only when all deterministic checks pass and no hard block is open. Else it asks a human in the chat first (Review rules → Posting a review to GitHub).
 - An agent always produces proof of work for each PR.
   - Proof shows the changed behavior in an actual run: a screenshot, a screen recording or a terminal session of the real program.
+  - Take the proof from the run of the verify skill.
   - A terminal GIF of the program at work is good proof. A recording that only shows a test suite or a unit test run is not proof. Do not show a test report as proof.
   - A change with no user interface gets a terminal session of the real command. A document change gets a screenshot of the rendered document.
   - Use test data. Never show secrets, keys or real user data.

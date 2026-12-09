@@ -12,6 +12,7 @@ SHARED_SKILLS=(
   asd-ste100
   visual-explainer
   engineering-standards
+  verify-template
 )
 
 usage() {

@@ -20,10 +20,11 @@ Do the work yourself, in this chat. Do not call scripts. Do not send notificatio
 1. Read the request.
 2. Read the repository instructions: `CLAUDE.md`, `AGENTS.md` and `README.md`.
 3. Read only the files that the request names or touches. Do not start a wide search.
-4. Find the Verify command. Look in the repository instructions, then in the `package.json` scripts, the `Makefile`, the `justfile` or the CI workflow files.
-   - Verify is the build and the fast static checks, for example typecheck and lint.
+4. Find the Verify commands. Look in the repository instructions, then in the `package.json` scripts, the `Makefile`, the `justfile` or the CI workflow files.
+   - Verify is, in this order: the build, the typecheck, the lint, the targeted tests of the change and the repository `verify` skill (`.claude/skills/verify/`). Run the cheap checks first.
    - Verify never runs the full test suite. CI runs the full suite on the PR.
    - Never invent a Verify command.
+   - When the repository has no `verify` skill, propose one to the owner in the report (the `verify-template` skill). Until it exists, exercise the change by hand.
 
 ## 2. Ask
 
@@ -55,8 +56,10 @@ Write a short plan in chat. Do not ask the user to approve it. The plan has:
    - Merge each subagent branch into the work branch.
 4. In Codex, or when one phase is enough, do the phases in sequence.
 5. Run only the targeted tests of each change. Never run the full test suite.
-6. Run the Verify command after each phase. When Verify fails, fix the failure before the next phase.
-7. Commit after each phase. Use a short commit message.
+6. Run Verify after each phase and before each commit. When Verify fails, fix the failure before the next phase.
+7. When a check still fails after 3 fix rounds, stop. Ask a human in the chat. Give the check, its last output and the 3 fixes that you tried.
+8. Never skip a flaky test. Never add a sleep or a retry to make it pass. Find the root cause. When you cannot find it, remove the test and write the reason in the commit message and in the PR description.
+9. Commit after each phase. Use a short commit message. End it with the trailer `Verified-by: <verify|code-review|pr-review|tests|none>` (`CODING_STANDARDS.md` → Commit stamp). With `none`, add a line `Unverified: <reason>`.
 
 ## 5. Check the plan
 
@@ -70,18 +73,19 @@ When you are not sure, use **partial**. Fix each partial or missing criterion. T
 
 ## 6. Open the PR
 
-1. Make proof of work. Proof is a screenshot, a screen recording or a GIF of a real run of the changed behavior. A run of the tests alone is not proof.
-2. Never show secrets or real user data in the proof.
-3. Push the branch.
-4. Open one draft PR with `gh pr create --draft`.
-5. Put the proof in one `## Proof` section of the PR description.
+1. Run all of Verify one more time. Never open a PR when a check fails.
+2. Make proof of work from the run of the `verify` skill. Proof is a screenshot, a screen recording or a GIF of a real run of the changed behavior. A run of the tests alone is not proof.
+3. Never show secrets or real user data in the proof.
+4. Push the branch.
+5. Open one draft PR with `gh pr create --draft`.
+6. Put the proof in one `## Proof` section of the PR description.
 
 ## 7. Review
 
 1. Run the `pr-review` skill on the PR.
 2. Fix the findings that block. Push the fixes.
-3. Do at most 2 review rounds. A clean round stops the review.
-4. Never post a review before a human approves it in chat.
+3. Do at most 2 review rounds. A clean round stops the review. Each round reads the findings of the earlier round.
+4. Post the review with no human approval only when all deterministic checks pass: CI is green, and Verify passes. When a check fails or is pending, or a hard block is open, stop and ask a human in the chat before you post.
 5. Never run `gh pr ready`. Only a human marks a PR ready.
 6. Never merge the PR.
 
@@ -98,5 +102,7 @@ Give a short report in chat:
 - Never invent a Verify command.
 - Never ask a question that the request, the code or a default answers.
 - Never run the full test suite.
+- Never open a PR when a check fails.
+- Stop and ask a human when a check still fails after 3 fix rounds.
 - Never force-push. Never merge.
 - Each PR opens as a draft. Only a human marks it ready.

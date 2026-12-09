@@ -49,6 +49,14 @@ The prerequisites (always installed) are in `PREREQUISITE_FORMULAE` of `install.
 
 Invoke `/loop-do <request>` in Claude or `$loop-do <request>` in Codex. The skill plans the request in chat, does the work, checks the plan against the code, opens one draft PR with proof and reviews it. It uses no scripts.
 
+## Commit gate
+
+Each agent commit ends with a `Verified-by: <verify|code-review|pr-review|tests|none>` trailer (`CODING_STANDARDS.md` → Commit stamp). The hook `.claude/hooks/commit-gate.sh` reads it before each `git commit` of Claude Code. Set `COMMIT_GATE_MODE` to `observe` (default: log only, to `~/.claude/logs/commit-gate.jsonl`), `enforce` (block a commit with no trailer) or `off`. The installer does not wire it. Add it to `~/.claude/settings.json` by hand:
+
+```json
+"PreToolUse": [{ "matcher": "Bash", "hooks": [{ "type": "command", "command": "~/dotfile/.claude/hooks/commit-gate.sh", "timeout": 5 }] }]
+```
+
 ## Manual configurations
 
 There are some packages to be configured manually.
