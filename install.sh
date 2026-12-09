@@ -27,29 +27,14 @@ MCP_SERVERS=(
   "browseros-neo|http|http://127.0.0.1:9010/mcp|none||"
   "openaiDeveloperDocs|http|https://developers.openai.com/mcp|none||"
 )
-# Config links that --check reads: "<path in ~/dotfile>|<link path in ~>".
-CONFIG_LINKS=(".zshrc|.zshrc" ".gitconfig|.gitconfig" "nvim|.config/nvim" "CLAUDE_GLOBAL.md|.claude/CLAUDE.md" ".claude/skills|.claude/skills" "AGENTS_GLOBAL.md|.codex/AGENTS.md")
-OP_ACCOUNT="my.1password.com"
 REQUESTED_PACKAGES=()
 INTERACTIVE_MODE=true
 DRY_RUN=false
-CHECK_MODE=false
 gcloud_installed=false
-# Package mode: one "ok|skipped|failed <package>[: <reason>]" line per requested package.
-PACKAGE_RESULTS=()
-# An install step sets these to give the reason of a skip or a failure.
-PACKAGE_SKIP_REASON=""
-PACKAGE_FAIL_REASON=""
-CHECK_MISSING=false
 
 # Main execution logic
 main() {
   parse_arguments "$@"
-
-  if [ "$CHECK_MODE" = true ]; then
-    check_install
-    return
-  fi
 
   if [ "$DRY_RUN" = true ]; then
     echo "=== DRY RUN: Would install prerequisites and core setup ==="
@@ -67,16 +52,14 @@ main() {
 
   if [ "$INTERACTIVE_MODE" = true ]; then
     install_all
-    echo "Done!"
-    return 0
+  else
+    echo "=== Installing requested packages ==="
+    for package in "${REQUESTED_PACKAGES[@]}"; do
+      install_package "$package" || return 1
+    done
   fi
 
-  echo "=== Installing requested packages ==="
-  # A failed package does not stop the install of the other packages.
-  for package in "${REQUESTED_PACKAGES[@]}"; do
-    install_requested "$package"
-  done
-  print_summary
+  echo "Done!"
 }
 
 # Parse command line arguments
@@ -99,7 +82,6 @@ parse_arguments() {
         echo "Usage: $0 [package1] [package2] ... [packageN]"
         echo "       $0 --list"
         echo "       $0 --dry-run [package1] [package2] ... [packageN]"
-        echo "       $0 --check   (read-only: print ok or missing for each item, exit 1 when an item is missing)"
         echo ""
         echo "Available packages:"
         available_packages
@@ -107,9 +89,6 @@ parse_arguments() {
         ;;
       --dry-run)
         DRY_RUN=true
-        ;;
-      --check)
-        CHECK_MODE=true
         ;;
       *)
         REQUESTED_PACKAGES+=("$arg")
@@ -202,83 +181,6 @@ preview_package() {
   esac
 }
 
-# check_install — read-only. Print "ok <group> <item>" or "missing <group> <item>" for each Brewfile entry,
-# configured package, config link, Claude Code and Codex MCP server, and the 1Password sign-in.
-# Return 1 when an item is missing. Never print a key.
-check_install() {
-  local name kind ref package pair entry codex_config="$HOME/.codex/config.toml"
-  CHECK_MISSING=false
-  # One brew list for all items. Each check reads this copy.
-  BREW_LIST_CACHE="$(command -v brew > /dev/null && brew list 2>/dev/null)"
-  while read -r name kind ref; do
-    check_item brewfile "$name" is_already_installed "$ref"
-  done < <(brewfile_entries)
-  for package in "${CONFIGURED_PACKAGES[@]}"; do
-    check_item package "$package" package_present "$package"
-  done
-  for pair in "${CONFIG_LINKS[@]}"; do
-    # shellcheck disable=SC2088 # The label shows ~ on purpose.
-    check_item link "~/${pair#*|}" test "$HOME/${pair#*|}" -ef "$HOME/dotfile/${pair%%|*}"
-  done
-  for entry in "${MCP_SERVERS[@]}"; do
-    name="${entry%%|*}"
-    check_item mcp-claude "$name" claude mcp get "$name"
-    check_item mcp-codex "$name" grep -qxF "[mcp_servers.$name]" "$codex_config"
-  done
-  check_item 1password signed-in op vault list --account "$OP_ACCOUNT"
-  [ "$CHECK_MISSING" = false ]
-}
-
-# check_item <group> <item> <command...> — print "ok <group> <item>" when the command succeeds, else "missing <group> <item>".
-check_item() {
-  local group=$1 item=$2
-  shift 2
-  if "$@" > /dev/null 2>&1 < /dev/null; then
-    echo "ok $group $item"
-  else
-    echo "missing $group $item"
-    CHECK_MISSING=true
-  fi
-}
-
-# package_present <package> — succeed when the tools of <package> are on this Mac.
-package_present() {
-  local entry
-  if entry="$(brewfile_entry "$1")"; then
-    is_already_installed "${entry#* }"
-    return
-  fi
-  case $1 in
-    zsh) is_already_installed zsh && is_already_installed zsh-syntax-highlighting && is_already_installed starship && is_already_installed zoxide ;;
-    fzf) [ -f "$HOME/.fzf.zsh" ] ;;
-    python) is_already_installed pyenv && is_already_installed pipx ;;
-    node) is_already_installed nvm && [ -n "$(ls -A "$HOME/.nvm/versions/node" 2>/dev/null)" ] ;;
-    gh) is_already_installed gh ;;
-    rust) has_command rustup || [ -x "$HOME/.cargo/bin/rustup" ] || is_already_installed rustup ;;
-    terraform) is_already_installed hashicorp/tap/terraform ;;
-    gcloud) is_already_installed gcloud-cli ;;
-    docker) is_already_installed orbstack ;;
-    tmux) is_already_installed tmux && [ -d "$HOME/.tmux/plugins/tpm" ] ;;
-    neovim) is_already_installed neovim ;;
-    1password) is_already_installed 1password && is_already_installed 1password-cli ;;
-    tailscale) is_already_installed tailscale-app ;;
-    claude-code) has_command claude ;;
-    claude-config)
-      [ "$HOME/.claude/skills" -ef "$HOME/dotfile/.claude/skills" ] &&
-        [ "$HOME/.claude/CLAUDE.md" -ef "$HOME/dotfile/CLAUDE_GLOBAL.md" ] &&
-        [ "$HOME/.codex/AGENTS.md" -ef "$HOME/dotfile/AGENTS_GLOBAL.md" ]
-      ;;
-    grok) has_command grok ;;
-    beluga) [ -d "$BELUGA_APP" ] ;;
-    *) return 1 ;;
-  esac
-}
-
-# has_command <name> — succeed when <name> is on PATH or in ~/.local/bin (the official install scripts put it there).
-has_command() {
-  command -v "$1" > /dev/null || [ -x "$HOME/.local/bin/$1" ]
-}
-
 # Install prerequisites (always run)
 install_prerequisites() {
   echo "=== Installing Prerequisites ==="
@@ -351,46 +253,12 @@ install_all() {
   done
 }
 
-# install_requested <package> — install <package> in package mode and add its result line to PACKAGE_RESULTS.
-# A step that exits 0 but leaves the tool missing counts as failed.
-install_requested() {
-  local package=$1 rc
-  PACKAGE_SKIP_REASON=""
-  PACKAGE_FAIL_REASON=""
-  install_package "$package"
-  rc=$?
-  if [ "$rc" -ne 0 ]; then
-    PACKAGE_RESULTS+=("failed $package: ${PACKAGE_FAIL_REASON:-the install step exited with $rc}")
-  elif ! package_present "$package"; then
-    PACKAGE_RESULTS+=("failed $package: ${PACKAGE_FAIL_REASON:-it is still missing after the install step}")
-  elif [ -n "$PACKAGE_SKIP_REASON" ]; then
-    PACKAGE_RESULTS+=("skipped $package: $PACKAGE_SKIP_REASON")
-  else
-    PACKAGE_RESULTS+=("ok $package")
-  fi
-}
-
-# print_summary — print the result line of each requested package. Return 1 when a package failed.
-print_summary() {
-  local line status=0
-  echo "=== Summary ==="
-  for line in "${PACKAGE_RESULTS[@]}"; do
-    echo "$line"
-    case "$line" in failed\ *) status=1 ;; esac
-  done
-  [ "$status" -eq 0 ] && echo "Done!"
-  return "$status"
-}
-
 # install_package <package> — install the dependencies of <package>, then <package>.
 install_package() {
   local package=$1 entry
   echo "=== Installing $package ==="
 
-  if ! resolve_dependencies "$package"; then
-    PACKAGE_FAIL_REASON="a dependency failed: $(get_dependencies "$package")"
-    return 1
-  fi
+  resolve_dependencies "$package" || return 1
 
   if entry="$(brewfile_entry "$package")"; then
     case "$entry" in
@@ -445,16 +313,7 @@ install_configured() {
 # Utility functions
 # is_already_installed <brew name> — "hashicorp/tap/terraform" counts as installed when brew lists "terraform".
 is_already_installed() {
-  brew_list | grep -Fx "${1##*/}" > /dev/null
-}
-
-# brew_list — print the installed formulae and casks. --check sets BREW_LIST_CACHE to read brew list one time.
-brew_list() {
-  if [ -n "${BREW_LIST_CACHE+set}" ]; then
-    printf '%s\n' "$BREW_LIST_CACHE"
-  else
-    brew list 2>/dev/null
-  fi
+  brew list | grep -Fx "${1##*/}" > /dev/null
 }
 
 install_pkg() {
@@ -475,10 +334,7 @@ install_pkg_if_needed() {
       fi
     else
       echo "Installing $1..."
-      if ! install_pkg "$1" "${2:-}"; then
-        PACKAGE_FAIL_REASON="brew install $1 failed"
-        return 1
-      fi
+      install_pkg "$1" "${2:-}" || return 1
       return 0
     fi
   fi
@@ -547,11 +403,7 @@ append_line() {
 # Individual package installation functions
 install_zsh() {
   if install_pkg_if_needed "zsh"; then
-    brew update && brew install zsh
-    # chsh asks for a password. Package mode never asks a question, so only the full interactive install runs it.
-    if [ "$INTERACTIVE_MODE" = true ]; then
-      chsh zsh
-    fi
+    brew update && brew install zsh && chsh zsh
 
     # Install zsh-syntax-highlighting via brew
     install_pkg_if_needed "zsh-syntax-highlighting"
@@ -590,9 +442,8 @@ install_fzf() {
       "$(brew --prefix)/opt/fzf/install"
     fi
   else
-    # The flags answer each question of the fzf install script. .zshrc sources ~/.fzf.zsh.
     echo "Configuring fzf..."
-    "$(brew --prefix)/opt/fzf/install" --key-bindings --completion --no-update-rc --no-bash --no-fish
+    "$(brew --prefix)/opt/fzf/install"
   fi
 }
 
@@ -621,12 +472,7 @@ install_python() {
 install_node() {
   if install_pkg_if_needed "nvm"; then
     configure_node() {
-      # nvm is a shell function from nvm.sh, not a command.
-      export NVM_DIR="$HOME/.nvm"
-      mkdir -p "$NVM_DIR"
-      # shellcheck disable=SC1091 # nvm.sh comes from brew.
-      [ -s "$(brew --prefix nvm)/nvm.sh" ] && . "$(brew --prefix nvm)/nvm.sh"
-      nvm install node
+      nvm install --latest
       append_line "plugins+=(npm)" "$HOME/.zshrc_additional_plugins"
       append_line "plugins+=(node)" "$HOME/.zshrc_additional_plugins"
       append_line "source $HOME/dotfile/.zshrc_node_ext" "$HOME/.zshrc_ext"
@@ -688,14 +534,9 @@ install_gcloud() {
     configure_gcloud() {
       append_line "plugins+=(gcloud)" "$HOME/.zshrc_additional_plugins"
       append_line "source $HOME/dotfile/.zshrc_gcloud_ext" "$HOME/.zshrc_ext"
+      gcloud auth login --update-adc --enable-gdrive-access
+      gcloud auth application-default login
       gcloud_installed=true
-      if [ "$INTERACTIVE_MODE" = true ]; then
-        gcloud auth login --update-adc --enable-gdrive-access
-        gcloud auth application-default login
-      elif [ -z "$(gcloud auth list --filter=status:ACTIVE --format='value(account)' 2>/dev/null)" ]; then
-        # The sign-in opens a browser and waits. Package mode never waits for the user.
-        PACKAGE_SKIP_REASON="sign in: gcloud auth login --update-adc --enable-gdrive-access && gcloud auth application-default login"
-      fi
     }
     if [ "$INTERACTIVE_MODE" = true ]; then
       if read_yes "Do you want to configure gcloud?"; then
@@ -788,7 +629,6 @@ install_tailscale() {
         echo "Tailscale installed but not logged in yet."
         echo "Run: open -a Tailscale && tailscale login"
         echo "Then: tailscale set --accept-dns=false"
-        PACKAGE_SKIP_REASON="sign in: open -a Tailscale && tailscale login, then ./install.sh tailscale"
       fi
     }
     if [ "$INTERACTIVE_MODE" = true ]; then
@@ -870,7 +710,7 @@ install_claude_config() {
 # Never print a key.
 configure_mcp_servers() {
   local entry name transport target auth key_ref key_env key need_claude need_codex
-  local codex_config="$HOME/.codex/config.toml" oauth_servers=() keyless_servers=()
+  local codex_config="$HOME/.codex/config.toml" oauth_servers=()
   mkdir -p "$HOME/.codex" && touch "$codex_config"
   for entry in "${MCP_SERVERS[@]}"; do
     IFS='|' read -r name transport target auth key_ref key_env <<< "$entry"
@@ -887,7 +727,6 @@ configure_mcp_servers() {
       key="$(mcp_key "$key_ref" "$key_env")"
       if [ -z "$key" ]; then
         echo "Warning: MCP $name: no key (1Password '$key_ref'${key_env:+ or \$$key_env}). Skipped." >&2
-        keyless_servers+=("$name")
         continue
       fi
     fi
@@ -903,9 +742,6 @@ configure_mcp_servers() {
     fi
   done
   echo "Sign in to the OAuth MCP servers on this Mac: ${oauth_servers[*]} (Claude Code: /mcp; Codex: codex mcp login <name>)"
-  if [ "${#keyless_servers[@]}" -gt 0 ]; then
-    PACKAGE_SKIP_REASON="no key for MCP ${keyless_servers[*]}: sign in to 1Password ($OP_ACCOUNT), then ./install.sh claude-config"
-  fi
 }
 
 # mcp_key <1Password ref> <env var> — print the key from the env var, else from 1Password. Print nothing when both are empty.

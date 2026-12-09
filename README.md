@@ -1,28 +1,8 @@
 # Dotfile
 
-## Automatic install (agentic)
+## Automatic install
 
-On a new Mac, open Terminal and run:
-```bash
-curl -fsSL https://raw.githubusercontent.com/rstagi/dotfile/main/bootstrap.sh | bash
-```
-
-The setup has two stages:
-
-1. **`bootstrap.sh`** installs the minimum for an agent: the Xcode command-line tools, Homebrew, this repo in `~/dotfile` (HTTPS clone), 1Password and its CLI, the Claude Code CLI and Beluga. Then it adds `~/dotfile` as a Beluga project and starts a Beluga chat. Each step skips when it is already done, so you can run it again. `bootstrap.sh --dry-run` prints the steps and changes nothing. `--skip-1password` skips the 1Password sign-in.
-2. **The [`machine-setup`](.claude/skills/machine-setup/SKILL.md) skill** runs in that chat. The agent runs `./install.sh --check`, installs each missing package with `./install.sh <package>`, fixes the failures, walks the manual configurations below and writes a Beluga report. It asks you only for a password, a sign-in, a macOS prompt or an App Store app.
-
-What you do during stage 1:
-- Click Install in the command-line tools dialog.
-- Type your Mac password one time (Homebrew).
-- Sign in to 1Password and turn on Settings › Developer › "Integrate with 1Password CLI" (optional: the SSH agent). Ctrl+C skips the wait.
-- Sign in to Claude in the browser.
-- Click Open Anyway if macOS blocks Beluga, and finish the first run of Beluga.
-- Click Allow when Beluga asks to allow "Beluga CLI". Then follow the chat in Beluga.
-
-### Fallback: install.sh
-
-Without Beluga, run the installer directly. With no argument it asks a question for each step:
+Run the following command to install everything:
 ```bash
 /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/rstagi/dotfile/main/install.sh)"
 ```
@@ -34,12 +14,7 @@ Install one or more packages, list them, or preview an install:
 ./install.sh <package> [<package>...]
 ./install.sh --list
 ./install.sh --dry-run <package> [<package>...]
-./install.sh --check
 ```
-
-With package arguments, the installer never asks a question. It installs each package, also after a failure, and prints one line per package: `ok <package>`, `skipped <package>: <reason>` (it needs you, for example a sign-in) or `failed <package>: <reason>`. It exits 1 when a package failed.
-
-`--check` is read-only. It prints `ok` or `missing` for each Brewfile entry, configured package, config link, MCP server (Claude Code and Codex) and the 1Password CLI sign-in. It exits 1 when an item is missing.
 
 ## What it installs
 
@@ -134,10 +109,6 @@ Beluga is not notarized. The installer removes the quarantine attribute, so the 
 ### BrowserOS neo
 
 Install BrowserOS neo by hand. It has no cask.
-
-### lockin
-
-Install lockin by hand. It has no cask.
 
 ### RunCat
 

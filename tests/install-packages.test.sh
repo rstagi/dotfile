@@ -21,20 +21,12 @@ case "$1" in
   list) cat "$HOME/brew.installed" 2>/dev/null ;;
   --prefix) printf '%s\n' "$HOME/brew/$2" ;;
   install)
-    # A formula in $HOME/brew.fail fails to install.
-    for formula in "$@"; do
-      grep -qxF -- "$formula" "$HOME/brew.fail" 2>/dev/null && exit 1
-    done
     for formula in "$@"; do
       if [ "$formula" = rustup ]; then
         mkdir -p "$HOME/brew/rustup/bin"
         printf '#!/bin/sh\nprintf "%%s\\n" "brew-rustup $*" >> "$HOME/rustup.calls"\n' > "$HOME/brew/rustup/bin/rustup"
         chmod +x "$HOME/brew/rustup/bin/rustup"
       fi
-    done
-    # Record each installed name, as "brew list" prints it.
-    for formula in "$@"; do
-      case "$formula" in install|-*) ;; *) grep -qxF -- "${formula##*/}" "$HOME/brew.installed" 2>/dev/null || printf '%s\n' "${formula##*/}" >> "$HOME/brew.installed" ;; esac
     done ;;
 esac
 exit 0
@@ -74,13 +66,6 @@ EOF
 # It fails for each item in $HOME/op.missing. Its log has no key.
 cat > "$TMP/fake/op" <<'EOF'
 #!/bin/sh
-# "op vault list" succeeds when $HOME/op.signedin exists. It prints a vault name, not a key.
-if [ "$1" = vault ]; then
-  printf 'vault %s\n' "$*" >> "$HOME/op.calls"
-  [ -f "$HOME/op.signedin" ] && echo "Remote Agents"
-  [ -f "$HOME/op.signedin" ]
-  exit
-fi
 item="$(printf '%s' "$2" | sed 's#^op://Remote Agents/##; s#/credential$##; s# #-#g')"
 printf '%s %s\n' "$1" "$item" >> "$HOME/op.calls"
 grep -qxF "$item" "$HOME/op.missing" 2>/dev/null && exit 1
@@ -130,10 +115,10 @@ reset_home() {
 }
 
 # tree_snapshot — print each path in the sandbox HOME with its type and its link target or checksum.
-# The snapshot ignores the *.calls logs and the brew.installed state of the fakes.
+# The snapshot ignores the *.calls logs of the fakes.
 tree_snapshot() {
   local entry
-  (cd "$TMP/home" && find . ! -name '*.calls' ! -name brew.installed | LC_ALL=C sort | while IFS= read -r entry; do
+  (cd "$TMP/home" && find . ! -name '*.calls' | LC_ALL=C sort | while IFS= read -r entry; do
     if [[ -L "$entry" ]]; then
       print -r -- "link $entry -> $(readlink "$entry")"
     elif [[ -d "$entry" ]]; then
@@ -435,76 +420,6 @@ run_step 'AW_API_KEY=ENV-SECRET-aw; configure_mcp_servers'
 assert_contains "$(<"$TMP/home/.codex/config.toml")" 'Authorization = "Bearer ENV-SECRET-aw"' "agentweb uses AW_API_KEY"
 assert_eq "$(calls op | grep -c AgentWeb)" 0 "agentweb does not read 1Password when AW_API_KEY is set"
 assert_eq "$(cat "$TMP/out" "$TMP/err" | grep -c SECRET)" 0 "no key shows in the output"
-
-echo "install: package mode never prompts"
-reset_home
-reset_calls
-run_step 'read() { case " $* " in *" -p "*) printf "%s\n" "$*" >> "$HOME/prompts" ;; esac; builtin read "$@"; }
-BELUGA_APP="$HOME/Applications/Beluga.app"; main "${CONFIGURED_PACKAGES[@]}"'
-assert_eq "$(cat "$TMP/home/prompts" 2>/dev/null)" "" "no read prompt runs in package mode"
-assert_eq "$(calls chsh)" "" "package mode does not run chsh (it asks for a password)"
-assert_contains "$(calls fzf)" "--key-bindings --completion --no-update-rc" "package mode runs the fzf install with no questions"
-assert_eq "$(calls gcloud | grep -c 'auth login')" 0 "package mode does not start the gcloud sign-in"
-assert_contains "$(<"$TMP/out")" "skipped gcloud: sign in: gcloud auth login" "package mode reports the gcloud sign-in as skipped"
-
-echo "install: one failed package does not stop the others"
-reset_home
-reset_calls
-print -r -- gh > "$TMP/home/brew.fail"
-env -i HOME="$TMP/home" PATH="$TMP/fake:$SYSTEM_PATH" /bin/bash "$ROOT/install.sh" gh tmux > "$TMP/out" 2> "$TMP/err" < /dev/null
-assert_exit "$?" 1 "the install exits non-zero when a package fails"
-assert_contains "$(<"$TMP/out")" $'\nfailed gh: ' "the summary reports the failed package"
-assert_contains "$(<"$TMP/out")" $'\nok tmux' "the summary reports the next package as ok"
-assert_eq "$(calls brew | grep -c '^install tmux|')" 1 "the install continues after the failed package"
-reset_home
-reset_calls
-env -i HOME="$TMP/home" PATH="$TMP/fake:$SYSTEM_PATH" /bin/bash "$ROOT/install.sh" tmux > "$TMP/out" 2> "$TMP/err" < /dev/null
-assert_exit "$?" 0 "the install exits 0 when each package is ok"
-assert_contains "$(<"$TMP/out")" $'\nok tmux' "the summary has one line for the package"
-
-echo "install: --check reports the missing items and changes nothing"
-# check_install — run install.sh --check in the sandbox HOME. Sets RC.
-check_install() {
-  env -i HOME="$TMP/home" PATH="$TMP/fake:$SYSTEM_PATH" BELUGA_APP="$TMP/home/Applications/Beluga.app" \
-    /bin/bash "$ROOT/install.sh" --check > "$TMP/out" 2> "$TMP/err" < /dev/null
-  RC=$?
-}
-reset_home
-reset_calls
-before="$(tree_snapshot)"
-check_install
-out="$(<"$TMP/out")"
-assert_exit "$RC" 1 "--check exits 1 when an item is missing"
-for line in "missing brewfile ripgrep" "missing package tmux" "missing link ~/.zshrc" "missing mcp-claude notion" "missing mcp-codex context7" "missing 1password signed-in"; do
-  assert_contains "$out"$'\n' $'\n'"$line"$'\n' "--check prints: $line"
-done
-assert_eq "$(tree_snapshot)" "$before" "--check does not change the sandbox HOME"
-assert_eq "$(calls brew | grep -c '^install')" 0 "--check installs nothing"
-assert_eq "$(calls claude | grep -c 'mcp add')" 0 "--check adds no MCP server"
-assert_eq "$(cat "$TMP/out" "$TMP/err" | grep -c SECRET)" 0 "--check prints no key"
-# A complete Mac: each item is present.
-reset_home
-home="$TMP/home"
-brewfile_names=(${(f)"$(sed -nE 's/^(brew|cask) "([^"]+)".*/\2/p' "$ROOT/Brewfile")"})
-{ print -l ${brewfile_names:t}
-  print -l zsh zsh-syntax-highlighting starship zoxide pyenv pipx nvm gh rustup terraform gcloud-cli orbstack tmux neovim 1password 1password-cli tailscale-app; } > "$home/brew.installed"
-mkdir -p "$home/.nvm/versions/node/v99" "$home/.tmux/plugins/tpm" "$home/.config" "$home/.claude" "$home/.codex" "$home/.local/bin" "$home/Applications/Beluga.app"
-: > "$home/.fzf.zsh"
-ln -s "$home/dotfile/.zshrc" "$home/.zshrc"
-ln -s "$home/dotfile/.gitconfig" "$home/.gitconfig"
-ln -s "$home/dotfile/nvim" "$home/.config/nvim"
-ln -s "$home/dotfile/CLAUDE_GLOBAL.md" "$home/.claude/CLAUDE.md"
-ln -s "$home/dotfile/.claude/skills" "$home/.claude/skills"
-ln -s "$home/dotfile/AGENTS_GLOBAL.md" "$home/.codex/AGENTS.md"
-print -r -- "$MCP_NAMES" > "$home/claude.mcp"
-for name in ${(f)MCP_NAMES}; do printf '[mcp_servers.%s]\n' "$name"; done > "$home/.codex/config.toml"
-: > "$home/op.signedin"
-printf '#!/bin/sh\n' > "$home/.local/bin/grok" && chmod +x "$home/.local/bin/grok"
-check_install
-assert_exit "$RC" 0 "--check exits 0 when each item is present"
-assert_eq "$(grep -c '^missing' "$TMP/out")" 0 "--check prints no missing item"
-assert_contains "$(<"$TMP/out")" $'\nok package claude-config\n' "--check prints one ok line per configured package"
-assert_contains "$(<"$TMP/out")" $'\nok mcp-codex vibeflow\n' "--check prints one ok line per Codex MCP server"
 
 echo "install: the full interactive install is idempotent"
 reset_home
