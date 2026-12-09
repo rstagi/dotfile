@@ -1,1 +1,0 @@
-ws: merge: detached HEAD in <WT>

@@ -3,12 +3,6 @@
 # end with test_summary (exits 0 all-pass / 1 any-fail). tests/run.sh aggregates files.
 set -u
 
-# Never let tests push events to the user's real daemon (:7717); tests that need one
-# start their own and override this.
-export LOOP_DAEMON_URL="http://127.0.0.1:9"
-# Suites enable ws only after they configure a private daemon.
-export LOOP_WS_SESSIONS=0
-
 TESTS_RUN=0
 TESTS_FAIL=0
 
@@ -71,42 +65,4 @@ path_without_command() {
     kept+=("$directory")
   done
   print -r -- "${(j.:.)kept}"
-}
-
-# make_fake_ws <dir> — write <dir>/ws, a double that appends each call to $FAKE_WS_LOG (the arguments as
-# one JSON array per line) and exits with $FAKE_WS_EXIT (default 0). Put <dir> first on PATH to use it.
-make_fake_ws() {
-  mkdir -p "$1"
-  cat > "$1/ws" <<'FAKE'
-#!/bin/sh
-[ -n "${FAKE_WS_LOG:-}" ] && jq -cn '$ARGS.positional' --args -- "$@" >> "$FAKE_WS_LOG"
-[ "${FAKE_WS_EXIT:-0}" = 0 ] || echo "fake ws failure" >&2
-exit "${FAKE_WS_EXIT:-0}"
-FAKE
-  chmod +x "$1/ws"
-}
-
-# Require the debug binary for each Rust suite.
-require_ws_test_binary() {
-  [[ -x "$ROOT/wsd/target/debug/ws" ]] && return 0
-  print -u2 -- "Missing Rust binary: $ROOT/wsd/target/debug/ws. Run cargo build in wsd."
-  return 1
-}
-
-# Start a private Rust daemon on $WS_SOCK. The caller must stop WS_TEST_DAEMON_PID on exit.
-# The probe pings only after the socket exists: `ws ping` autostarts a daemon when the socket is missing.
-start_ws_test_daemon() {
-  require_ws_test_binary || return 1
-  WS_RUST_BIN="$ROOT/wsd/target/debug/ws"
-  [[ -n "${WS_SOCK:-}" ]] || { print -u2 -- "Set WS_SOCK to a private socket before the test daemon starts."; return 1; }
-  "$WS_RUST_BIN" daemon > "$TMP/ws-daemon.log" 2>&1 &
-  WS_TEST_DAEMON_PID=$!
-  local deadline=$(( SECONDS + 30 ))
-  until [[ -S "$WS_SOCK" ]] && "$WS_RUST_BIN" ping >/dev/null 2>&1; do
-    if ! kill -0 "$WS_TEST_DAEMON_PID" 2>/dev/null || (( SECONDS >= deadline )); then
-      cat "$TMP/ws-daemon.log" >&2
-      return 1
-    fi
-    sleep 0.05
-  done
 }

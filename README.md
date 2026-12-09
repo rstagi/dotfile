@@ -4,18 +4,46 @@
 
 Run the following command to install everything:
 ```bash
-/bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/rstagi/dotfile/master/install.sh)"
+/bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/rstagi/dotfile/main/install.sh)"
 ```
 
-You can run the installer again. A second run changes no file. Before the installer links a dotfile config (`.gitconfig`, `.zshrc`, `~/.config/nvim`, Claude and Codex config), it moves a different file or folder to a new `<path>.bak.<timestamp>` backup. For other links (`ws`, `docker-buildx`, `.tmux.conf`), it keeps a different file and prints a warning.
+You can run the installer again. A second run changes no file. Before the installer links a dotfile config (`.gitconfig`, `.zshrc`, `~/.config/nvim`, Claude and Codex config), it moves a different file or folder to a new `<path>.bak.<timestamp>` backup. For other links (`.tmux.conf`), it keeps a different file and prints a warning.
 
-## ws — terminal workspaces
+Install one or more packages, list them, or preview an install:
+```bash
+./install.sh <package> [<package>...]
+./install.sh --list
+./install.sh --dry-run <package> [<package>...]
+```
 
-Bare-minimum Conductor in tmux: a git worktree + tmux session per branch, one tab per Claude/Codex/Grok session, hook-driven status, notifications, and a session bus (`ws send`, `ws done`, `ws on`). `./install.sh ws`, then `ws`. Docs: [ws/README.md](ws/README.md).
+## What it installs
 
-## Agent checkpoints
+The full install runs `brew bundle` on the [Brewfile](Brewfile), then the configured packages of `install.sh`.
 
-Invoke `/checkpoint-30` in Claude or `$checkpoint-30` in Codex to request a status report and guidance after 30 minutes on one interactive task. Interactive timing is advisory.
+**Apps (Brewfile casks):** Claude (`claude`), ChatGPT (`chatgpt`), Superhuman (`superhuman`), Granola (`granola`), Grok Bot (`grok-bot`), Google Chrome (`google-chrome`), Rectangle (`rectangle`), Raycast (`raycast`), Ghostty (`ghostty`), Slack (`slack`), App Cleaner (`app-cleaner`), Spotify (`spotify`), Telegram (`telegram`), WhatsApp (`whatsapp`).
+
+**CLI tools (Brewfile):** Codex (`codex` cask), ripgrep, fd, yq, lazygit, uv, pnpm, bun (`oven-sh/bun/bun`), awscli.
+
+**Configured packages (install.sh):**
+- `zsh`: zsh, zsh-syntax-highlighting, starship, zoxide and the `.zshrc` link
+- `fzf`: key bindings and completion
+- `python`: pyenv, pipx, the latest Python 3
+- `node`: nvm, the latest Node, yarn
+- `gh`: GitHub CLI and its zsh completion
+- `rust`: rustup with the stable toolchain
+- `terraform`: `hashicorp/tap/terraform`
+- `gcloud`: Google Cloud CLI (`gcloud-cli` cask) and login
+- `docker`: OrbStack (`orbstack` cask). It supplies docker, docker compose and buildx
+- `tmux`: tmux, tpm and `.tmux.conf`
+- `neovim`: neovim with the LazyVim config
+- `1password`: 1Password and its CLI (`1password`, `1password-cli` casks)
+- `tailscale`: Tailscale (`tailscale-app` cask), MagicDNS off
+- `claude-code`: Claude Code CLI (official install script)
+- `claude-config`: Claude, Codex and Grok agent config, shared skills, and the MCP servers of `MCP_SERVERS` in `install.sh` for Claude Code and Codex. Key servers read their key from 1Password. OAuth servers need a sign-in on each Mac
+- `grok`: Grok Build CLI (official install script)
+- `beluga`: Beluga app from the latest [GitHub release](https://github.com/beluga-labs/beluga/releases) (no cask)
+
+The prerequisites (always installed) are in `PREREQUISITE_FORMULAE` of `install.sh`: git, jq, shellcheck, the JetBrains Mono Nerd Font and others.
 
 ## Loop Do
 
@@ -36,7 +64,6 @@ Replace the Spotlight shortcut with Raycast:
 - Set Raycast Hotkey to `CMD + space` in Raycast Settings > General
 
 #### Extensions list
-TODO: add the missing hot keys
 - **Brew**
     - **Search** Hotkey: `Option + B`
 - **Clipboard History**
@@ -60,13 +87,20 @@ TODO: add the missing hot keys
 - **Snippets**
 - **Speedtest**
 - **Window Management**
-- **iTerm**
 
 ### 1Password
 
-Login with my account (or accounts) and sync everything. Then, configure the SSH Agent to use 1Password as a source for SSH keys. (TODO: explain how)
+Login with my account (or accounts) and sync everything. Then, turn on the SSH agent in 1Password > Settings > Developer. 1Password then shows the `IdentityAgent` line to add to the SSH config.
 
 Finally, configure the browser extension to use the 1Password app instead of the web interface.
+
+### Beluga
+
+Beluga is not notarized. The installer removes the quarantine attribute, so the first open works. If macOS still blocks the app, right-click Beluga.app in Applications and select Open, or run `xattr -dr com.apple.quarantine /Applications/Beluga.app`.
+
+### BrowserOS neo
+
+Install BrowserOS neo by hand. It has no cask.
 
 ### RunCat
 

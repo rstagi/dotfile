@@ -1,1 +1,0 @@
-completed {id} and {output}

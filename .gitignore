@@ -1,6 +1,6 @@
 .claude/plans
 nvim/.claude/
-wsd/target/
+.loop/
 
 # Tool-managed skills (Claude account sync, BrowserOS) + macOS metadata
 .claude/skills/synced/

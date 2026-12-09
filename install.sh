@@ -1,24 +1,65 @@
 #!/bin/bash
 
 # Global variables
-AVAILABLE_PACKAGES=("arc" "warp" "cursor" "rectangle" "fzf" "zsh" "python" "gh" "rust" "node" "terraform" "gcloud" "kubectl" "helm" "docker" "tmux" "neovim" "raycast" "ghostty" "slack" "1password" "appcleaner" "google-chrome" "ripgrep" "tailscale" "claude-code" "claude-config" "ws" "grok")
+# Packages with an install step in this file. The Brewfile holds the plain apps and CLI tools.
+CONFIGURED_PACKAGES=("zsh" "fzf" "python" "node" "gh" "rust" "terraform" "gcloud" "docker" "tmux" "neovim" "1password" "tailscale" "claude-code" "claude-config" "grok" "beluga")
+PREREQUISITE_FORMULAE=(openssl readline sqlite3 xz zlib graphviz jq git tree ack fzf shellcheck trash-cli font-jetbrains-mono-nerd-font)
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" 2>/dev/null && pwd)"
+# Use the Brewfile next to this script. A piped install (curl | bash) uses the cloned repo.
+BREWFILE="$SCRIPT_DIR/Brewfile"
+[ -f "$BREWFILE" ] || BREWFILE="$HOME/dotfile/Brewfile"
+BELUGA_APP="${BELUGA_APP:-/Applications/Beluga.app}"
+BELUGA_RELEASE_API="https://api.github.com/repos/beluga-labs/beluga/releases/latest"
+# MCP servers for Claude Code and Codex: "<name>|<http|stdio>|<url or command>|<auth>|<1Password ref>|<key env var>".
+# <auth> is key, oauth or none. A key server gets its key as a literal Bearer header (http) or as the
+# last command argument (stdio): agents do not inherit shell secrets. The key env var wins over 1Password.
+MCP_SERVERS=(
+  "context7|stdio|npx -y @upstash/context7-mcp --api-key|key|op://Remote Agents/Context7 API Key/credential|"
+  "parallel-search|http|https://search.parallel.ai/mcp|key|op://Remote Agents/Parallel API Key/credential|PARALLEL_API_KEY"
+  "agentweb|http|https://mcp.agentweb.us/mcp|key|op://Remote Agents/AgentWeb API Key/credential|AW_API_KEY"
+  "notion|http|https://mcp.notion.com/mcp|oauth||"
+  "granola|http|https://mcp.granola.ai/mcp|oauth||"
+  "posthog|http|https://mcp.posthog.com/mcp|oauth||"
+  "ratel|http|https://app.ratel.sh/api/mcp|oauth||"
+  "datadog|http|https://mcp.datadoghq.eu/v1/mcp?toolsets=all|oauth||"
+  "slack|http|https://mcp.slack.com/mcp|oauth||"
+  "vibeflow|http|https://tool.vibeflow.ai/mcp|oauth||"
+  "browseros-neo|http|http://127.0.0.1:9010/mcp|none||"
+  "openaiDeveloperDocs|http|https://developers.openai.com/mcp|none||"
+)
 REQUESTED_PACKAGES=()
 INTERACTIVE_MODE=true
 DRY_RUN=false
 gcloud_installed=false
-PREREQUISITE_FORMULAE=(openssl readline sqlite3 xz zlib graphviz jq git tree ack fzf shellcheck trash-cli font-jetbrains-mono-nerd-font)
 
-# Dependency mapping
-get_dependencies() {
-  case $1 in
-    "kubectl") echo "gcloud" ;;
-    "docker") echo "gcloud" ;;
-    "zsh") echo "" ;;
-    "python") echo "pyenv pipx" ;;
-    "ws") echo "tmux fzf neovim rust" ;;
-    "claude-config") echo "claude-code" ;;
-    *) echo "" ;;
-  esac
+# Main execution logic
+main() {
+  parse_arguments "$@"
+
+  if [ "$DRY_RUN" = true ]; then
+    echo "=== DRY RUN: Would install prerequisites and core setup ==="
+    echo "  $(brew_upgrade_plan)"
+    echo "=== DRY RUN: Would install requested packages ==="
+    for package in "${REQUESTED_PACKAGES[@]}"; do
+      preview_package "$package"
+    done
+    echo "Done!"
+    return 0
+  fi
+
+  install_prerequisites
+  setup_core
+
+  if [ "$INTERACTIVE_MODE" = true ]; then
+    install_all
+  else
+    echo "=== Installing requested packages ==="
+    for package in "${REQUESTED_PACKAGES[@]}"; do
+      install_package "$package" || return 1
+    done
+  fi
+
+  echo "Done!"
 }
 
 # Parse command line arguments
@@ -27,14 +68,14 @@ parse_arguments() {
     INTERACTIVE_MODE=true
     return
   fi
-  
+
   INTERACTIVE_MODE=false
-  
+
   for arg in "$@"; do
     case $arg in
       --list)
         echo "Available packages:"
-        printf '%s\n' "${AVAILABLE_PACKAGES[@]}"
+        available_packages
         exit 0
         ;;
       --help|-h)
@@ -43,7 +84,7 @@ parse_arguments() {
         echo "       $0 --dry-run [package1] [package2] ... [packageN]"
         echo ""
         echo "Available packages:"
-        printf '%s\n' "${AVAILABLE_PACKAGES[@]}"
+        available_packages
         exit 0
         ;;
       --dry-run)
@@ -54,10 +95,10 @@ parse_arguments() {
         ;;
     esac
   done
-  
+
   # Validate requested packages
   for package in "${REQUESTED_PACKAGES[@]}"; do
-    if [[ ! " ${AVAILABLE_PACKAGES[*]} " == *" ${package} "* ]]; then
+    if ! available_packages | grep -qxF -- "$package"; then
       echo "Error: Unknown package '$package'"
       echo "Use --list to see available packages"
       exit 1
@@ -65,10 +106,85 @@ parse_arguments() {
   done
 }
 
+# available_packages — print the name of each Brewfile entry, then each configured package.
+available_packages() {
+  brewfile_entries | cut -d' ' -f1
+  printf '%s\n' "${CONFIGURED_PACKAGES[@]}"
+}
+
+# brewfile_entries — print "<name> <cask|brew> <brew name>" for each cask and brew line of the Brewfile.
+# <name> is the last part of the brew name: "oven-sh/bun/bun" has the name "bun".
+brewfile_entries() {
+  local kind ref
+  [ -f "$BREWFILE" ] || return 0
+  sed -nE 's/^(brew|cask) "([^"]+)".*/\1 \2/p' "$BREWFILE" | while read -r kind ref; do
+    echo "${ref##*/} $kind $ref"
+  done
+}
+
+# brewfile_entry <name> — print "<cask|brew> <brew name>" of the Brewfile entry <name>. Fail when there is no entry.
+brewfile_entry() {
+  brewfile_entries | awk -v name="$1" '$1 == name { print $2, $3; found = 1 } END { exit !found }'
+}
+
+# Only the full interactive install upgrades every brew formula.
+brew_upgrade_plan() {
+  if [ "$INTERACTIVE_MODE" = true ]; then
+    echo "Run brew update && brew upgrade (full install)"
+  else
+    echo "Skip the global brew upgrade (package install)"
+  fi
+}
+
+# preview_package <package> — print the steps of <package> and of its dependencies. Change nothing.
+preview_package() {
+  local package=$1 dep entry
+  echo "Would install: $package"
+  for dep in $(get_dependencies "$package"); do
+    preview_package "$dep"
+  done
+  if entry="$(brewfile_entry "$package")"; then
+    case "$entry" in
+      cask\ *) echo "  brew install --cask ${entry#cask }" ;;
+      *) echo "  brew install ${entry#brew }" ;;
+    esac
+    return 0
+  fi
+  case "$package" in
+    zsh) echo "  brew install zsh zsh-syntax-highlighting starship zoxide; link ~/.zshrc" ;;
+    fzf) echo "  Run the fzf install script (key bindings and completion)" ;;
+    python) echo "  brew install pyenv pipx; pyenv install -s 3; add .zshrc_python_ext" ;;
+    node) echo "  brew install nvm; nvm install --latest; npm install --global yarn; add .zshrc_node_ext" ;;
+    gh) echo "  brew install gh; write the zsh completion" ;;
+    rust)
+      echo "  brew install rustup (skipped when rustup is on PATH)"
+      echo "  rustup default stable"
+      ;;
+    terraform) echo "  brew install hashicorp/tap/terraform; add .zshrc_terraform_ext" ;;
+    gcloud) echo "  brew install --cask gcloud-cli; add .zshrc_gcloud_ext; gcloud auth login" ;;
+    docker) echo "  brew install --cask orbstack; add .zshrc_docker_ext" ;;
+    tmux) echo "  brew install tmux; clone tpm; link ~/.tmux.conf" ;;
+    neovim) echo "  brew install neovim; link ~/.config/nvim; add .zshrc_vim_ext" ;;
+    1password) echo "  brew install --cask 1password 1password-cli" ;;
+    tailscale) echo "  brew install --cask tailscale-app; tailscale set --accept-dns=false" ;;
+    claude-code) echo "  curl -fsSL https://claude.ai/install.sh | bash (skipped when claude is on PATH)" ;;
+    claude-config)
+      echo "  Link ~/.claude/{agents,skills,CLAUDE.md}, ~/.codex/AGENTS.md and ~/.grok/AGENTS.md"
+      echo "  Share the agent skills; add each MCP server of MCP_SERVERS to Claude Code and Codex"
+      ;;
+    grok) echo "  curl -fsSL https://x.ai/cli/install.sh | bash (skipped when grok is on PATH)" ;;
+    beluga)
+      echo "  Skip when $BELUGA_APP exists"
+      echo "  Download the latest Beluga_<version>_aarch64.dmg from github.com/beluga-labs/beluga"
+      echo "  Copy Beluga.app to $BELUGA_APP; remove the quarantine attribute"
+      ;;
+  esac
+}
+
 # Install prerequisites (always run)
 install_prerequisites() {
   echo "=== Installing Prerequisites ==="
-  
+
   # Check if brew is already installed
   if ! command -v brew &> /dev/null
   then
@@ -97,19 +213,10 @@ install_prerequisites() {
   fi
 }
 
-# Only the full interactive install upgrades every brew formula.
-brew_upgrade_plan() {
-  if [ "$INTERACTIVE_MODE" = true ]; then
-    echo "Run brew update && brew upgrade (full install)"
-  else
-    echo "Skip the global brew upgrade (package install)"
-  fi
-}
-
 # Setup core configuration (always run)
 setup_core() {
   echo "=== Setting up Core Configuration ==="
-  
+
   # Cloning dotfile repo
   if [ -d "$HOME/dotfile" ]; then
     echo "dotfile repo already exists"
@@ -122,7 +229,7 @@ setup_core() {
   link_gitconfig() {
     replace_with_link "$HOME/dotfile/.gitconfig" "$HOME/.gitconfig"
   }
-  
+
   if [ "$INTERACTIVE_MODE" = true ]; then
     read -r -p "Do you want to configure git with the proper dotfile? (y/n) " choice
     case "$choice" in
@@ -135,14 +242,116 @@ setup_core() {
   fi
 }
 
+# install_all — the full interactive install: the Brewfile, then each configured package.
+install_all() {
+  local package
+  if read_yes "Do you want to install the apps and CLI tools of the Brewfile?"; then
+    brew bundle --file="$BREWFILE"
+  fi
+  for package in "${CONFIGURED_PACKAGES[@]}"; do
+    install_configured "$package" || echo "Warning: the $package step failed" >&2
+  done
+}
+
+# install_package <package> — install the dependencies of <package>, then <package>.
+install_package() {
+  local package=$1 entry
+  echo "=== Installing $package ==="
+
+  resolve_dependencies "$package" || return 1
+
+  if entry="$(brewfile_entry "$package")"; then
+    case "$entry" in
+      cask\ *) install_pkg_if_needed "${entry#cask }" "--cask" ;;
+      *) install_pkg_if_needed "${entry#brew }" ;;
+    esac
+  else
+    install_configured "$package"
+  fi
+}
+
+# Dependency mapping
+get_dependencies() {
+  case $1 in
+    "claude-config") echo "claude-code" ;;
+    *) echo "" ;;
+  esac
+}
+
+# Dependency resolution
+resolve_dependencies() {
+  local dep
+  for dep in $(get_dependencies "$1"); do
+    install_package "$dep" || return 1
+  done
+}
+
+# install_configured <package> — run the install step of a configured package. Install no dependency.
+install_configured() {
+  case $1 in
+    "zsh") install_zsh ;;
+    "fzf") install_fzf ;;
+    "python") install_python ;;
+    "node") install_node ;;
+    "gh") install_gh ;;
+    "rust") install_rust ;;
+    "terraform") install_terraform ;;
+    "gcloud") install_gcloud ;;
+    "docker") install_docker ;;
+    "tmux") install_tmux ;;
+    "neovim") install_neovim ;;
+    "1password") install_1password ;;
+    "tailscale") install_tailscale ;;
+    "claude-code") install_claude_code ;;
+    "claude-config") install_claude_config ;;
+    "grok") install_grok ;;
+    "beluga") install_beluga ;;
+    *) echo "Unknown package: $1" ;;
+  esac
+}
 
 # Utility functions
+# is_already_installed <brew name> — "hashicorp/tap/terraform" counts as installed when brew lists "terraform".
 is_already_installed() {
-  brew list | grep -Fx "$1" > /dev/null
+  brew list | grep -Fx "${1##*/}" > /dev/null
 }
 
 install_pkg() {
   brew update && brew install ${2:+"$2"} "$1"
+}
+
+install_pkg_if_needed() {
+  if is_already_installed "$1"; then
+    echo "$1 is already installed"
+    return 0
+  else
+    if [ "$INTERACTIVE_MODE" = true ]; then
+      if read_yes "$1 is not installed. Do you want to install it?"; then
+        install_pkg "$1" "${2:-}" || return 1
+        return 0
+      else
+        return 1
+      fi
+    else
+      echo "Installing $1..."
+      install_pkg "$1" "${2:-}" || return 1
+      return 0
+    fi
+  fi
+}
+
+# want_install <name> — succeed in package mode. In interactive mode, ask the user.
+want_install() {
+  [ "$INTERACTIVE_MODE" = true ] || return 0
+  read_yes "$1 is not installed. Do you want to install it?"
+}
+
+read_yes() {
+  read -r -p "$1 (y/n) " choice
+  case "$choice" in
+    y|Y|yes|YES ) return 0;;
+    * ) return 1;;
+  esac
 }
 
 # link_file <source> <link> — make <link> a symbolic link to <source>.
@@ -191,120 +400,18 @@ append_line() {
   printf '%s\n' "$1" >> "$2"
 }
 
-read_yes() {
-  read -r -p "$1 (y/n) " choice
-  case "$choice" in
-    y|Y|yes|YES ) return 0;;
-    * ) return 1;;
-  esac
-}
-
-install_pkg_if_needed() {
-  if is_already_installed "$1"; then
-    echo "$1 is already installed"
-    return 0
-  else
-    if [ "$INTERACTIVE_MODE" = true ]; then
-      if read_yes "$1 is not installed. Do you want to install it?"; then
-        install_pkg "$1" "${2:-}" || return 1
-        return 0
-      else
-        return 1
-      fi
-    else
-      echo "Installing $1..."
-      install_pkg "$1" "${2:-}" || return 1
-      return 0
-    fi
-  fi
-}
-
-# Dependency resolution
-resolve_dependencies() {
-  local package=$1
-  local deps
-  deps=$(get_dependencies "$package")
-  
-  if [ -n "$deps" ]; then
-    echo "Installing dependencies for $package: $deps"
-    for dep in $deps; do
-      if [[ " ${AVAILABLE_PACKAGES[*]} " == *" ${dep} "* ]]; then
-        install_package "$dep" || return 1
-      else
-        echo "Installing special dependency: $dep"
-        case $dep in
-          "pyenv") install_pkg_if_needed "pyenv" ;;
-          "pipx") install_pkg_if_needed "pipx" ;;
-        esac
-      fi
-    done
-  fi
-}
-
-# Package installation functions
-install_package() {
-  local package=$1
-  echo "=== Installing $package ==="
-  
-  # Resolve dependencies first
-  resolve_dependencies "$package" || return 1
-  
-  case $package in
-    "arc") install_pkg_if_needed "arc" "--cask" ;;
-    "warp") install_pkg_if_needed "warp" "--cask" ;;
-    "cursor") install_pkg_if_needed "cursor" "--cask" ;;
-    "rectangle") install_pkg_if_needed "rectangle" "--cask" ;;
-    "fzf") install_fzf ;;
-    "zsh") install_zsh ;;
-    "python") install_python ;;
-    "gh") install_gh ;;
-    "node") install_node ;;
-    "rust") install_rust ;;
-    "terraform") install_terraform ;;
-    "gcloud") install_gcloud ;;
-    "kubectl") install_kubectl ;;
-    "helm") install_pkg_if_needed "helm" ;;
-    "docker") install_docker ;;
-    "tmux") install_tmux ;;
-    "neovim") install_neovim ;;
-    "raycast") install_pkg_if_needed "raycast" "--cask" ;;
-    "ghostty") install_pkg_if_needed "ghostty" ;;
-    "slack") install_pkg_if_needed "slack" "--cask" ;;
-    "1password") install_1password ;;
-    "appcleaner") install_pkg_if_needed "appcleaner" ;;
-    "google-chrome") install_pkg_if_needed "google-chrome" ;;
-    "ripgrep") install_pkg_if_needed "ripgrep" ;;
-    "tailscale") install_tailscale ;;
-    "claude-code") install_claude_code ;;
-    "ws") install_ws ;;
-    "grok") install_grok ;;
-    "claude-config") install_claude_config ;;
-    *) echo "Unknown package: $package" ;;
-  esac
-}
-
 # Individual package installation functions
-install_fzf() {
-  if [ "$INTERACTIVE_MODE" = true ]; then
-    if read_yes "Do you want to setup fzf?"; then
-      "$(brew --prefix)/opt/fzf/install"
-    fi
-  else
-    echo "Configuring fzf..."
-    "$(brew --prefix)/opt/fzf/install"
-  fi
-}
-
 install_zsh() {
   if install_pkg_if_needed "zsh"; then
     brew update && brew install zsh && chsh zsh
-    
+
     # Install zsh-syntax-highlighting via brew
     install_pkg_if_needed "zsh-syntax-highlighting"
 
-    # Install starship prompt
+    # Install the starship prompt and zoxide. .zshrc uses both.
     install_pkg_if_needed "starship"
-    
+    install_pkg_if_needed "zoxide"
+
     # Link .zshrc
     link_zshrc() {
       replace_with_link "$HOME/dotfile/.zshrc" "$HOME/.zshrc"
@@ -329,6 +436,16 @@ install_zsh() {
   fi
 }
 
+install_fzf() {
+  if [ "$INTERACTIVE_MODE" = true ]; then
+    if read_yes "Do you want to setup fzf?"; then
+      "$(brew --prefix)/opt/fzf/install"
+    fi
+  else
+    echo "Configuring fzf..."
+    "$(brew --prefix)/opt/fzf/install"
+  fi
+}
 
 install_python() {
   if install_pkg_if_needed "pyenv"; then
@@ -352,6 +469,26 @@ install_python() {
   fi
 }
 
+install_node() {
+  if install_pkg_if_needed "nvm"; then
+    configure_node() {
+      nvm install --latest
+      append_line "plugins+=(npm)" "$HOME/.zshrc_additional_plugins"
+      append_line "plugins+=(node)" "$HOME/.zshrc_additional_plugins"
+      append_line "source $HOME/dotfile/.zshrc_node_ext" "$HOME/.zshrc_ext"
+      npm install --global yarn
+    }
+    if [ "$INTERACTIVE_MODE" = true ]; then
+      if read_yes "Do you want to install node?"; then
+        configure_node
+      fi
+    else
+      echo "Installing node..."
+      configure_node
+    fi
+  fi
+}
+
 install_gh() {
   if install_pkg_if_needed "gh"; then
     configure_gh() {
@@ -371,26 +508,6 @@ install_gh() {
   fi
 }
 
-install_node() {
-  if install_pkg_if_needed "nvm"; then
-    configure_node() {
-      nvm install --latest 
-      append_line "plugins+=(npm)" "$HOME/.zshrc_additional_plugins"
-      append_line "plugins+=(node)" "$HOME/.zshrc_additional_plugins"
-      append_line "source $HOME/dotfile/.zshrc_node_ext" "$HOME/.zshrc_ext"
-      npm install --global yarn
-    }
-    if [ "$INTERACTIVE_MODE" = true ]; then
-      if read_yes "Do you want to install node?"; then
-        configure_node
-      fi
-    else
-      echo "Installing node..."
-      configure_node
-    fi
-  fi
-}
-
 install_rust() {
   local rustup_path rustup_bin
   # An existing rustup counts as installed, also when it does not come from brew.
@@ -406,132 +523,14 @@ install_rust() {
 }
 
 install_terraform() {
-  if install_pkg_if_needed "tfenv"; then
-    configure_terraform() {
-      tfenv install latest
-      terraform -install-autocomplete
-      append_line "source $HOME/dotfile/.zshrc_terraform_ext" "$HOME/.zshrc_ext"
-    }
-    if [ "$INTERACTIVE_MODE" = true ]; then
-      if read_yes "Do you want to configure terraform?"; then
-        configure_terraform
-      fi
-    else
-      echo "Configuring terraform..."
-      configure_terraform
-    fi
-  fi
-}
-
-install_ws() {
-  local ws_home="${WS_HOME:-$HOME/.ws}"
-  (cd "$HOME/dotfile/wsd" && cargo build --release) || return 1
-  mkdir -p "$ws_home/bin" || return 1
-  # Rename a fresh copy so an existing daemon can continue to use its executable.
-  cp "$HOME/dotfile/wsd/target/release/ws" "$ws_home/bin/ws-rs.new" || return 1
-  chmod +x "$ws_home/bin/ws-rs.new" || return 1
-  mv -f "$ws_home/bin/ws-rs.new" "$ws_home/bin/ws-rs" || return 1
-  link_file "$HOME/dotfile/ws/ws.sh" "$ws_home/bin/ws" || return 1
-  install_ws_daemon || return 1
-  install_pkg_if_needed "jq"
-  install_pkg_if_needed "terminal-notifier"
-  # Branded copy (own name + icon): allow "ws" in System Settings → Notifications
-  "$HOME/dotfile/ws/ws.sh" _build-notifier || echo "ws: notifier app not built (osascript fallback)"
-  append_line "source $HOME/dotfile/.zshrc_ws_ext" "$HOME/.zshrc_ext"
-  # Real executable (alias is interactive-only): agents' `zsh -lc` shells can run `ws done`
-  mkdir -p "$HOME/.local/bin"
-  link_file "$HOME/dotfile/ws/ws.sh" "$HOME/.local/bin/ws"
-  # Grok Build: optional third agent, never a hard dep (it sends repo content to xAI)
-  if ! command -v grok &> /dev/null && read_yes "Install Grok Build (optional ws agent; sends code to xAI)?"; then
-    install_grok
-  fi
-  echo "ws installed — run 'ws' to open the workspace session"
-}
-
-install_ws_daemon() {
-  local ws_home="${WS_HOME:-$HOME/.ws}" label="com.rstagi.wsd"
-  local plist="$HOME/Library/LaunchAgents/$label.plist" uid content key value escaped
-  uid="$(id -u)"
-  content="$(cat "$HOME/dotfile/wsd/launchd/$label.plist")" || return 1
-  # WS_ROOT locates workspaces. An empty WS_TMUX_SOCKET selects the default tmux server.
-  # launchd gives the daemon no locale. LANG keeps the daemon and its children in UTF-8.
-  for key in WS_HOME WS_STATE WS_SOCK WS_ROOT WS_TMUX_SOCKET HOME PATH LANG; do
-    case "$key" in
-      WS_HOME) value="$ws_home" ;;
-      WS_ROOT) value="${WS_ROOT:-$HOME/.ws/worktrees}" ;;
-      WS_TMUX_SOCKET) value="${WS_TMUX_SOCKET:-}" ;;
-      WS_STATE) value="${WS_STATE:-$HOME/.ws/state}" ;;
-      WS_SOCK) value="${WS_SOCK:-$HOME/.ws/wsd.sock}" ;;
-      HOME) value="$HOME" ;;
-      PATH) value="$PATH" ;;
-      LANG) value="${LANG:-en_US.UTF-8}" ;;
-    esac
-    escaped="$(printf '%s' "$value" | sed 's/\&/\&amp;/g; s/</\&lt;/g; s/>/\&gt;/g; s/"/\&quot;/g')"
-    content="${content//@$key@/$escaped}"
-  done
-  mkdir -p "$HOME/Library/LaunchAgents" "$ws_home" || return 1
-  printf '%s\n' "$content" > "$plist" || return 1
-  launchctl bootout "gui/$uid/$label" 2>/dev/null || true
-  launchd_wait_unloaded "gui/$uid/$label"
-  stop_stray_ws_daemon "${WS_SOCK:-$HOME/.ws/wsd.sock}.lock"
-  launchctl enable "gui/$uid/$label" || return 1
-  launchd_bootstrap "gui/$uid" "$plist" || return 1
-  launchctl kickstart "gui/$uid/$label" || return 1
-  echo "ws: installed $plist"
-}
-
-# launchctl bootout returns before launchd unloads the job. Wait at most 10 s for the unload.
-launchd_wait_unloaded() {
-  local target="$1" tries=50
-  while launchctl print "$target" >/dev/null 2>&1; do
-    tries=$((tries - 1))
-    if [ "$tries" -le 0 ]; then
-      echo "launchd: $target is still loaded after 10 s" >&2
-      return 0
-    fi
-    sleep 0.2
-  done
-}
-
-# Bootstrap can fail with "5: Input/output error" while launchd completes an unload. Retry it.
-launchd_bootstrap() {
-  local domain="$1" plist="$2" attempt=1
-  until launchctl bootstrap "$domain" "$plist"; do
-    [ "$attempt" -lt 5 ] || return 1
-    attempt=$((attempt + 1))
-    sleep 1
-  done
-}
-
-# While the LaunchAgent is unloaded, a ws client can start its own daemon. That daemon holds
-# the socket lock, so the LaunchAgent daemon exits. Call this after the unload: then every
-# lock holder is outside launchd. Stop only the lock holders whose executable is ws-rs.
-stop_stray_ws_daemon() {
-  local lock="$1" pid name tries
-  for pid in $(lsof -t "$lock" 2>/dev/null); do
-    name="$(ps -o comm= -p "$pid" 2>/dev/null)" || continue
-    [ "${name##*/}" = "ws-rs" ] || continue
-    echo "ws: stopping the daemon $pid that runs outside launchd"
-    kill -TERM "$pid" 2>/dev/null || continue
-    tries=50
-    while kill -0 "$pid" 2>/dev/null && [ "$tries" -gt 0 ]; do
-      tries=$((tries - 1))
-      sleep 0.1
-    done
-  done
-}
-
-install_grok() {
-  if command -v grok &> /dev/null; then
-    echo "grok is already installed"
-  else
-    echo "Installing Grok Build..."
-    curl -fsSL https://x.ai/cli/install.sh | bash
+  # .zshrc_terraform_ext sets the completion. Thus the step does not run terraform -install-autocomplete.
+  if install_pkg_if_needed "hashicorp/tap/terraform"; then
+    append_line "source $HOME/dotfile/.zshrc_terraform_ext" "$HOME/.zshrc_ext"
   fi
 }
 
 install_gcloud() {
-  if install_pkg_if_needed "google-cloud-sdk"; then
+  if install_pkg_if_needed "gcloud-cli" "--cask"; then
     configure_gcloud() {
       append_line "plugins+=(gcloud)" "$HOME/.zshrc_additional_plugins"
       append_line "source $HOME/dotfile/.zshrc_gcloud_ext" "$HOME/.zshrc_ext"
@@ -550,34 +549,10 @@ install_gcloud() {
   fi
 }
 
-install_kubectl() {
-  if install_pkg_if_needed "kubernetes-cli"; then
-    configure_kubectl() {
-      brew update && brew install krew
-      kubectl krew install ctx
-      kubectl krew install ns
-      append_line "source $HOME/dotfile/.zshrc_k8s_ext" "$HOME/.zshrc_ext"
-    }
-    if [ "$INTERACTIVE_MODE" = true ]; then
-      if read_yes "Do you want to configure kubectl?"; then
-        configure_kubectl
-      fi
-    else
-      echo "Configuring kubectl..."
-      configure_kubectl
-    fi
-  fi
-}
-
+# OrbStack supplies docker, docker compose, docker buildx and their completions.
 install_docker() {
-  if install_pkg_if_needed "docker" "--cask"; then
+  if install_pkg_if_needed "orbstack" "--cask"; then
     configure_docker() {
-      # Install docker-buildx
-      brew install docker-buildx
-      mkdir -p ~/.docker/cli-plugins
-      link_file "$(command -v docker-buildx)" "$HOME/.docker/cli-plugins/docker-buildx"
-
-      # Extend zshrc
       append_line "source $HOME/dotfile/.zshrc_docker_ext" "$HOME/.zshrc_ext"
 
       if [ "$gcloud_installed" = "true" ]; then
@@ -638,23 +613,13 @@ install_neovim() {
 }
 
 install_1password() {
-  if install_pkg_if_needed "1password"; then
-    configure_1password() {
-      brew update && brew install --cask 1password/tap/1password-cli
-    }
-    if [ "$INTERACTIVE_MODE" = true ]; then
-      if read_yes "Do you want to configure 1password?"; then
-        configure_1password
-      fi
-    else
-      echo "Configuring 1password..."
-      configure_1password
-    fi
+  if install_pkg_if_needed "1password" "--cask"; then
+    install_pkg_if_needed "1password-cli" "--cask"
   fi
 }
 
 install_tailscale() {
-  if install_pkg_if_needed "tailscale" "--cask"; then
+  if install_pkg_if_needed "tailscale-app" "--cask"; then
     configure_tailscale() {
       if tailscale status &>/dev/null; then
         # Disable MagicDNS to avoid iPhone hotspot DNS64 conflicts
@@ -678,38 +643,11 @@ install_tailscale() {
 }
 
 install_claude_code() {
-  if ! command -v claude &> /dev/null; then
-    if [ "$INTERACTIVE_MODE" = true ]; then
-      if read_yes "claude-code is not installed. Do you want to install it?"; then
-        curl -fsSL https://claude.ai/install.sh | bash
-      fi
-    else
-      echo "Installing claude-code..."
-      curl -fsSL https://claude.ai/install.sh | bash
-    fi
-  else
+  if command -v claude &> /dev/null; then
     echo "claude-code is already installed"
-  fi
-}
-
-# Parallel web search MCP (https://search.parallel.ai/mcp) for Claude Code, Codex and Ratel Local.
-# Key: 1Password "Parallel API Key" (or $PARALLEL_API_KEY), written as a literal header since
-# agents don't inherit shell secrets. Idempotent per agent.
-configure_parallel_search() {
-  local url="https://search.parallel.ai/mcp" key
-  key="${PARALLEL_API_KEY:-$(op read "op://Remote Agents/Parallel API Key/credential" 2>/dev/null)}"
-  if [ -z "$key" ]; then
-    echo "parallel-search: no key (1Password 'Parallel API Key' or \$PARALLEL_API_KEY) — skipped" >&2
-    return 0
-  fi
-  claude mcp get parallel-search &> /dev/null || \
-    claude mcp add --scope user --transport http parallel-search "$url" --header "Authorization: Bearer $key"
-  if command -v codex &> /dev/null && ! grep -q '^\[mcp_servers\.parallel-search\]' "$HOME/.codex/config.toml" 2>/dev/null; then
-    printf '\n[mcp_servers.parallel-search]\nurl = "%s"\nhttp_headers = { Authorization = "Bearer %s" }\n' \
-      "$url" "$key" >> "$HOME/.codex/config.toml"
-  fi
-  if command -v ratel-local &> /dev/null && ! ratel-local mcp get parallel-search &> /dev/null; then
-    ratel-local mcp add --transport http --header "Authorization: Bearer $key" parallel-search "$url"
+  elif want_install "claude-code"; then
+    echo "Installing claude-code..."
+    curl -fsSL https://claude.ai/install.sh | bash
   fi
 }
 
@@ -728,7 +666,7 @@ install_claude_config() {
     # Grok Build reads global rules from ~/.grok/AGENTS.md
     mkdir -p ~/.grok
     replace_with_link "$HOME/dotfile/AGENTS_GLOBAL.md" "$HOME/.grok/AGENTS.md" || return 1
-    # Share Loop, ws, asd-ste100 + visual-explainer skills through current/legacy Codex discovery and Ratel Local.
+    # Share the agent skills through current/legacy Codex discovery and Ratel Local.
     if ! ~/dotfile/install-agent-skills.sh --source ~/dotfile/.claude/skills; then
       echo "Failed to install shared agent skills" >&2
       return 1
@@ -748,21 +686,13 @@ install_claude_config() {
       mv "$tmp_config" "$codex_config"
     fi
 
-    # Add MCP servers (idempotent — auth handled manually per device)
-    local mcp_list
-    mcp_list=$(claude mcp list --scope user 2>/dev/null)
-    grep -q context7 <<< "$mcp_list" || \
-      claude mcp add --scope user context7 -- npx -y @upstash/context7-mcp
-    grep -q linear <<< "$mcp_list" || \
-      claude mcp add --scope user --transport sse linear https://mcp.linear.app/sse
-
-    configure_parallel_search
+    configure_mcp_servers
 
     # Built-in "You should know" observer plugin (off by default)
     grep -q '"cc-plugin-you-should-know@builtin": true' "$HOME/.claude/settings.json" 2>/dev/null || \
       claude plugin enable cc-plugin-you-should-know@builtin --scope user
 
-    echo "Agent config installed (Claude Code, Codex, Ratel Local, MCP servers)"
+    echo "Agent config installed (Claude Code, Codex, Grok, MCP servers)"
   }
 
   if [ "$INTERACTIVE_MODE" = true ]; then
@@ -775,100 +705,127 @@ install_claude_config() {
   fi
 }
 
-# Main execution logic
-main() {
-  parse_arguments "$@"
-  
-  # Always install prerequisites and core setup (unless dry-run)
-  if [ "$DRY_RUN" = true ]; then
-    echo "=== DRY RUN: Would install prerequisites and core setup ==="
-    echo "  $(brew_upgrade_plan)"
-  else
-    install_prerequisites
-    setup_core
-  fi
-  
-  if [ "$INTERACTIVE_MODE" = true ]; then
-    # Original interactive mode
-    echo "=== Important packages ==="
-    install_pkg_if_needed "arc" "--cask"
-    install_pkg_if_needed "warp" "--cask"
-    install_pkg_if_needed "cursor" "--cask"
-    install_pkg_if_needed "rectangle" "--cask"
-
-    if read_yes "Important packages have been installed. Would you like to continue with the optional stuff?"; then
-      echo "Alright, let's go!"
-    else
-      exit
+# configure_mcp_servers — add each server of MCP_SERVERS to Claude Code and Codex.
+# Skip a server that the agent already has. Skip a key server with no key and print a warning.
+# Never print a key.
+configure_mcp_servers() {
+  local entry name transport target auth key_ref key_env key need_claude need_codex
+  local codex_config="$HOME/.codex/config.toml" oauth_servers=()
+  mkdir -p "$HOME/.codex" && touch "$codex_config"
+  for entry in "${MCP_SERVERS[@]}"; do
+    IFS='|' read -r name transport target auth key_ref key_env <<< "$entry"
+    [ "$auth" = oauth ] && oauth_servers+=("$name")
+    need_claude=false need_codex=false
+    claude mcp get "$name" &> /dev/null || need_claude=true
+    grep -qxF "[mcp_servers.$name]" "$codex_config" || need_codex=true
+    if [ "$need_claude" = false ] && [ "$need_codex" = false ]; then
+      echo "MCP $name: already configured"
+      continue
     fi
-
-    # Continue with all optional packages in interactive mode
-    install_fzf
-    install_zsh
-    install_python
-    install_gh
-    install_node
-    install_terraform
-    install_gcloud
-    install_kubectl
-    install_pkg_if_needed "helm"
-    install_docker
-    install_tmux
-    install_neovim
-    install_pkg_if_needed "raycast" "--cask"
-    install_pkg_if_needed "ghostty"
-    install_pkg_if_needed "slack" "--cask"
-    install_1password
-    install_pkg_if_needed "appcleaner"
-    install_pkg_if_needed "google-chrome"
-    install_pkg_if_needed "ripgrep"
-    install_tailscale
-    install_claude_code
-  else
-    # Selective installation mode
-    if [ "$DRY_RUN" = true ]; then
-      echo "=== DRY RUN: Would install requested packages ==="
-      for package in "${REQUESTED_PACKAGES[@]}"; do
-        preview_package "$package"
-      done
-    else
-      echo "=== Installing requested packages ==="
-      for package in "${REQUESTED_PACKAGES[@]}"; do
-        install_package "$package" || return 1
-      done
+    key=""
+    if [ "$auth" = key ]; then
+      key="$(mcp_key "$key_ref" "$key_env")"
+      if [ -z "$key" ]; then
+        echo "Warning: MCP $name: no key (1Password '$key_ref'${key_env:+ or \$$key_env}). Skipped." >&2
+        continue
+      fi
     fi
-  fi
-  
-  echo "Done!"
+    if [ "$need_claude" = true ]; then
+      add_claude_mcp "$name" "$transport" "$target" "$key" && echo "MCP $name: added to Claude Code"
+    fi
+    if [ "$need_codex" = true ]; then
+      add_codex_mcp "$name" "$transport" "$target" "$key" "$codex_config" && echo "MCP $name: added to Codex"
+    fi
+    # Ratel Local gets only parallel-search.
+    if [ "$name" = parallel-search ] && command -v ratel-local &> /dev/null && ! ratel-local mcp get "$name" &> /dev/null; then
+      ratel-local mcp add --transport http --header "Authorization: Bearer $key" "$name" "$target" > /dev/null
+    fi
+  done
+  echo "Sign in to the OAuth MCP servers on this Mac: ${oauth_servers[*]} (Claude Code: /mcp; Codex: codex mcp login <name>)"
 }
 
-preview_package() {
-  local package=$1 dep
-  echo "Would install: $package"
-  for dep in $(get_dependencies "$package"); do
-    preview_package "$dep"
-  done
-  case "$package" in
-    rust)
-      echo "  brew install rustup (skipped when rustup is on PATH)"
-      echo "  rustup default stable"
-      ;;
-    ws)
-      local ws_home="${WS_HOME:-$HOME/.ws}"
-      echo "  Install jq and terminal-notifier; build the notifier app"
-      echo "  Add .zshrc_ws_ext and link ~/.local/bin/ws to ws/ws.sh"
-      echo "  Migrate agent hooks; offer the optional Grok agent"
-      echo "  (cd $HOME/dotfile/wsd && cargo build --release)"
-      echo "  Copy $HOME/dotfile/wsd/target/release/ws to $ws_home/bin/ws-rs"
-      echo "  Link $ws_home/bin/ws to $HOME/dotfile/ws/ws.sh"
-      echo "  Render $HOME/Library/LaunchAgents/com.rstagi.wsd.plist (KeepAlive, $ws_home/bin/ws-rs daemon)"
-      echo "  launchctl bootout gui/$(id -u)/com.rstagi.wsd (if loaded), then wait for the unload"
-      echo "  stop a ws-rs daemon that holds the socket lock outside launchd"
-      echo "  launchctl bootstrap gui/$(id -u) $HOME/Library/LaunchAgents/com.rstagi.wsd.plist (retry up to 5 times)"
-      echo "  launchctl enable gui/$(id -u)/com.rstagi.wsd"
-      echo "  launchctl kickstart gui/$(id -u)/com.rstagi.wsd"
-      ;;
-  esac
+# mcp_key <1Password ref> <env var> — print the key from the env var, else from 1Password. Print nothing when both are empty.
+mcp_key() {
+  if [ -n "$2" ] && [ -n "${!2:-}" ]; then
+    printf '%s' "${!2}"
+  else
+    op read "$1" 2>/dev/null
+  fi
+}
+
+# add_claude_mcp <name> <http|stdio> <url or command> <key> — add the server to Claude Code at user scope.
+add_claude_mcp() {
+  local command_words=()
+  if [ "$2" = stdio ]; then
+    read -r -a command_words <<< "$3"
+    claude mcp add --scope user "$1" -- "${command_words[@]}" ${4:+"$4"} > /dev/null
+  else
+    claude mcp add --scope user --transport http "$1" "$3" ${4:+--header "Authorization: Bearer $4"} > /dev/null
+  fi
+}
+
+# add_codex_mcp <name> <http|stdio> <url or command> <key> <config> — append a [mcp_servers.<name>] table to <config>.
+add_codex_mcp() {
+  local command_words=() word args=""
+  {
+    printf '\n[mcp_servers.%s]\n' "$1"
+    if [ "$2" = stdio ]; then
+      read -r -a command_words <<< "$3"
+      for word in "${command_words[@]:1}" ${4:+"$4"}; do
+        args="${args:+$args, }\"$word\""
+      done
+      printf 'command = "%s"\nargs = [%s]\n' "${command_words[0]}" "$args"
+    else
+      printf 'url = "%s"\n' "$3"
+      [ -z "$4" ] || printf 'http_headers = { Authorization = "Bearer %s" }\n' "$4"
+    fi
+  } >> "$5"
+}
+
+# Grok Build CLI. The Grok Bot app is a Brewfile entry (grok-bot).
+install_grok() {
+  if command -v grok &> /dev/null; then
+    echo "grok is already installed"
+  elif want_install "grok"; then
+    echo "Installing Grok Build..."
+    curl -fsSL https://x.ai/cli/install.sh | bash
+  fi
+}
+
+# Beluga has no cask. Install the aarch64 dmg of the latest GitHub release.
+install_beluga() {
+  local tmp rc
+  if [ -d "$BELUGA_APP" ]; then
+    echo "Beluga is already installed"
+    return 0
+  fi
+  want_install "beluga" || return 0
+  tmp="$(mktemp -d)" || return 1
+  copy_beluga_from_latest_dmg "$tmp"
+  rc=$?
+  rm -rf "$tmp"
+  return "$rc"
+}
+
+# copy_beluga_from_latest_dmg <tmp dir> — download the dmg to <tmp dir>, mount it and copy Beluga.app.
+copy_beluga_from_latest_dmg() {
+  local tmp="$1" url rc
+  url="$(curl -fsSL "$BELUGA_RELEASE_API" | jq -r '.assets[]?.browser_download_url | select(endswith("_aarch64.dmg"))' | head -n 1)"
+  if [ -z "$url" ]; then
+    echo "beluga: the latest release has no aarch64 dmg" >&2
+    return 1
+  fi
+  echo "Downloading $url..."
+  curl -fsSL -o "$tmp/Beluga.dmg" "$url" || return 1
+  mkdir -p "$tmp/mount" || return 1
+  hdiutil attach -nobrowse -readonly -quiet -mountpoint "$tmp/mount" "$tmp/Beluga.dmg" || return 1
+  ditto "$tmp/mount/Beluga.app" "$BELUGA_APP"
+  rc=$?
+  hdiutil detach -quiet "$tmp/mount" || hdiutil detach -quiet -force "$tmp/mount"
+  [ "$rc" -eq 0 ] || return "$rc"
+  # The app is not notarized. Without this step, Gatekeeper blocks the first open.
+  xattr -dr com.apple.quarantine "$BELUGA_APP"
+  echo "Beluga installed in $BELUGA_APP"
 }
 
 # Run main function with all arguments
