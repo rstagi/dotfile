@@ -57,7 +57,7 @@ Ask the user only for these items. Use one short message for each item. Tell the
 
 1. **A password (sudo).** You cannot type a password. Tell the user the command. Tell the user to run it in a Beluga terminal. Then wait for the user and continue.
 2. **A sign-in to an app.** Examples: 1Password, Tailscale (`open -a Tailscale && tailscale login`), Google Cloud (`gcloud auth login --update-adc --enable-gdrive-access && gcloud auth application-default login`), Slack, Granola.
-3. **A sign-in to an OAuth MCP server.** There are 7 OAuth servers: `notion`, `granola`, `posthog`, `ratel`, `datadog`, `slack`, `vibeflow`. Tell the user to sign in to each server:
+3. **A sign-in to an OAuth MCP server.** There are 8 OAuth servers: `notion`, `granola`, `posthog`, `ratel`, `ratel-admin`, `datadog`, `slack`, `vibeflow`. `slack` is only in Claude Code. Codex gets Slack from the plugin `slack@openai-curated-remote`. When the install warns about this plugin, tell the user to run `codex login`, then run `codex plugin add slack@openai-curated-remote`. `ratel-admin` needs a platform-admin account. Tell the user to sign in to each server:
    - In Claude Code: run `/mcp`, then select each server and sign in.
    - In Codex: run `codex mcp login <name>` for each server.
 4. **A macOS prompt.** Examples:

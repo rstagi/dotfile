@@ -48,7 +48,7 @@ With package arguments, the installer never asks a question. It installs each pa
 
 The full install runs `brew bundle` on the [Brewfile](Brewfile), then the configured packages of `install.sh`.
 
-**Apps (Brewfile casks):** Claude (`claude`), ChatGPT (`chatgpt`), Superhuman (`superhuman`), Granola (`granola`), Grok Bot (`grok-bot`), Google Chrome (`google-chrome`), Rectangle (`rectangle`), Raycast (`raycast`), Ghostty (`ghostty`), Slack (`slack`), App Cleaner (`app-cleaner`), Spotify (`spotify`), Telegram (`telegram`), WhatsApp (`whatsapp`).
+**Apps (Brewfile casks):** Claude (`claude`), ChatGPT (`chatgpt`), Superhuman (`superhuman`), Granola (`granola`), Notion (`notion`), Grok Bot (`grok-bot`), Google Chrome (`google-chrome`), Rectangle (`rectangle`), Raycast (`raycast`), Ghostty (`ghostty`), Slack (`slack`), App Cleaner (`app-cleaner`), Spotify (`spotify`), Telegram (`telegram`), WhatsApp (`whatsapp`).
 
 **CLI tools (Brewfile):** Codex (`codex` cask), ripgrep, fd, yq, lazygit, uv, pnpm, bun (`oven-sh/bun/bun`), awscli.
 
@@ -67,7 +67,7 @@ The full install runs `brew bundle` on the [Brewfile](Brewfile), then the config
 - `1password`: 1Password and its CLI (`1password`, `1password-cli` casks)
 - `tailscale`: Tailscale (`tailscale-app` cask), MagicDNS off
 - `claude-code`: Claude Code CLI (official install script)
-- `claude-config`: Claude, Codex and Grok agent config, shared skills, and the MCP servers of `MCP_SERVERS` in `install.sh` for Claude Code and Codex. Key servers read their key from 1Password. OAuth servers need a sign-in on each Mac
+- `claude-config`: Claude, Codex and Grok agent config, shared skills, and the MCP servers of `MCP_SERVERS` in `install.sh` for Claude Code and Codex. Key servers read their key from 1Password. OAuth servers need a sign-in on each Mac. `slack` is only for Claude Code, because Slack accepts only registered clients. Codex gets Slack from the plugin `slack@openai-curated-remote`, which needs a signed-in Codex. `ratel-admin` needs a platform-admin account
 - `grok`: Grok Build CLI (official install script)
 - `beluga`: Beluga app from the latest [GitHub release](https://github.com/beluga-labs/beluga/releases) (no cask)
 - `runcat`: the custom runner "ratel" ([assets/runcat/ratel](assets/runcat/ratel)) for RunCat Neo or RunCat. Both apps come from the App Store

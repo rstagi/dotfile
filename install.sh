@@ -20,20 +20,27 @@ RUNCAT_ASSETS="$HOME/dotfile/assets/runcat/ratel"
 # MCP servers for Claude Code and Codex: "<name>|<http|stdio>|<url or command>|<auth>|<1Password ref>|<key env var>".
 # <auth> is key, oauth or none. A key server gets its key as a literal Bearer header (http) or as the
 # last command argument (stdio): agents do not inherit shell secrets. The key env var wins over 1Password.
+# Prefer http: agents do not have the nvm folder of npx on PATH.
+# An oauth server that does not register clients uses the last two fields for "<client id>|<callback port>".
+# That client belongs to Claude Code, so Codex does not get the server. Codex gets Slack from CODEX_SLACK_PLUGIN.
 MCP_SERVERS=(
-  "context7|stdio|npx -y @upstash/context7-mcp --api-key|key|op://Remote Agents/Context7 API Key/credential|"
+  "context7|http|https://mcp.context7.com/mcp|key|op://Remote Agents/Context7 API Key/credential|"
   "parallel-search|http|https://search.parallel.ai/mcp|key|op://Remote Agents/Parallel API Key/credential|PARALLEL_API_KEY"
   "agentweb|http|https://mcp.agentweb.us/mcp|key|op://Remote Agents/AgentWeb API Key/credential|AW_API_KEY"
   "notion|http|https://mcp.notion.com/mcp|oauth||"
   "granola|http|https://mcp.granola.ai/mcp|oauth||"
   "posthog|http|https://mcp.posthog.com/mcp|oauth||"
   "ratel|http|https://app.ratel.sh/api/mcp|oauth||"
+  "ratel-admin|http|https://app.ratel.sh/api/admin/mcp|oauth||"
   "datadog|http|https://mcp.datadoghq.eu/v1/mcp?toolsets=all|oauth||"
-  "slack|http|https://mcp.slack.com/mcp|oauth||"
+  # The public client of the Slack plugin for Claude Code: https://docs.slack.dev/ai/slack-mcp-server/connect-to-claude
+  "slack|http|https://mcp.slack.com/mcp|oauth|1601185624273.8899143856786|3118"
   "vibeflow|http|https://tool.vibeflow.ai/mcp|oauth||"
   "browseros-neo|http|http://127.0.0.1:9010/mcp|none||"
   "openaiDeveloperDocs|http|https://developers.openai.com/mcp|none||"
 )
+CODEX_SLACK_PLUGIN="slack@openai-curated-remote"
+CODEX_SLACK_PLUGIN_DIR="$HOME/.codex/plugins/cache/openai-curated-remote/slack"
 # Config links that --check reads: "<path in ~/dotfile>|<link path in ~>".
 CONFIG_LINKS=(".zshrc|.zshrc" ".gitconfig|.gitconfig" "nvim|.config/nvim" "CLAUDE_GLOBAL.md|.claude/CLAUDE.md" ".claude/skills|.claude/skills" "AGENTS_GLOBAL.md|.codex/AGENTS.md")
 OP_ACCOUNT="my.1password.com"
@@ -241,8 +248,10 @@ check_install() {
   for entry in "${MCP_SERVERS[@]}"; do
     name="${entry%%|*}"
     check_item mcp-claude "$name" claude mcp get "$name"
+    codex_supports_mcp "$entry" || continue
     check_item mcp-codex "$name" grep -qxF "[mcp_servers.$name]" "$codex_config"
   done
+  check_item mcp-codex slack test -d "$CODEX_SLACK_PLUGIN_DIR"
   check_item 1password signed-in op vault list --account "$OP_ACCOUNT"
   [ "$CHECK_MISSING" = false ]
 }
@@ -878,6 +887,7 @@ install_claude_config() {
     fi
 
     configure_mcp_servers
+    install_codex_slack_plugin
 
     # Built-in "You should know" observer plugin (off by default)
     grep -q '"cc-plugin-you-should-know@builtin": true' "$HOME/.claude/settings.json" 2>/dev/null || \
@@ -900,15 +910,17 @@ install_claude_config() {
 # Skip a server that the agent already has. Skip a key server with no key and print a warning.
 # Never print a key.
 configure_mcp_servers() {
-  local entry name transport target auth key_ref key_env key need_claude need_codex
+  local entry name transport target auth key_ref key_env key client_id callback_port need_claude need_codex
   local codex_config="$HOME/.codex/config.toml" oauth_servers=() keyless_servers=()
   mkdir -p "$HOME/.codex" && touch "$codex_config"
   for entry in "${MCP_SERVERS[@]}"; do
     IFS='|' read -r name transport target auth key_ref key_env <<< "$entry"
     [ "$auth" = oauth ] && oauth_servers+=("$name")
+    client_id="" callback_port=""
+    [ "$auth" = oauth ] && client_id="$key_ref" callback_port="$key_env"
     need_claude=false need_codex=false
     claude mcp get "$name" &> /dev/null || need_claude=true
-    grep -qxF "[mcp_servers.$name]" "$codex_config" || need_codex=true
+    codex_supports_mcp "$entry" && ! grep -qxF "[mcp_servers.$name]" "$codex_config" && need_codex=true
     if [ "$need_claude" = false ] && [ "$need_codex" = false ]; then
       echo "MCP $name: already configured"
       continue
@@ -923,7 +935,7 @@ configure_mcp_servers() {
       fi
     fi
     if [ "$need_claude" = true ]; then
-      add_claude_mcp "$name" "$transport" "$target" "$key" && echo "MCP $name: added to Claude Code"
+      add_claude_mcp "$name" "$transport" "$target" "$key" "$client_id" "$callback_port" && echo "MCP $name: added to Claude Code"
     fi
     if [ "$need_codex" = true ]; then
       add_codex_mcp "$name" "$transport" "$target" "$key" "$codex_config" && echo "MCP $name: added to Codex"
@@ -939,6 +951,24 @@ configure_mcp_servers() {
   fi
 }
 
+# install_codex_slack_plugin — give Codex Slack through the plugin of OpenAI. A failure prints a warning only.
+install_codex_slack_plugin() {
+  if [ -d "$CODEX_SLACK_PLUGIN_DIR" ]; then
+    echo "Codex: the Slack plugin is already installed"
+  elif codex plugin add "$CODEX_SLACK_PLUGIN" > /dev/null 2>&1 < /dev/null; then
+    echo "Codex: added the Slack plugin"
+  else
+    echo "Warning: Codex: the Slack plugin is not installed. Sign in to Codex, then run: codex plugin add $CODEX_SLACK_PLUGIN" >&2
+  fi
+}
+
+# codex_supports_mcp <MCP_SERVERS entry> — fail for an oauth server with a registered client: the client belongs to Claude Code.
+codex_supports_mcp() {
+  local auth client_id
+  IFS='|' read -r _ _ _ auth client_id _ <<< "$1"
+  [ "$auth" != oauth ] || [ -z "$client_id" ]
+}
+
 # mcp_key <1Password ref> <env var> — print the key from the env var, else from 1Password. Print nothing when both are empty.
 mcp_key() {
   if [ -n "$2" ] && [ -n "${!2:-}" ]; then
@@ -949,14 +979,14 @@ mcp_key() {
   fi
 }
 
-# add_claude_mcp <name> <http|stdio> <url or command> <key> — add the server to Claude Code at user scope.
+# add_claude_mcp <name> <http|stdio> <url or command> <key> <client id> <callback port> — add the server to Claude Code at user scope.
 add_claude_mcp() {
   local command_words=()
   if [ "$2" = stdio ]; then
     read -r -a command_words <<< "$3"
     claude mcp add --scope user "$1" -- "${command_words[@]}" ${4:+"$4"} > /dev/null
   else
-    claude mcp add --scope user --transport http "$1" "$3" ${4:+--header "Authorization: Bearer $4"} > /dev/null
+    claude mcp add --scope user --transport http ${5:+--client-id "$5" --callback-port "$6"} "$1" "$3" ${4:+--header "Authorization: Bearer $4"} > /dev/null
   fi
 }
 

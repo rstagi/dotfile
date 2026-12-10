@@ -63,7 +63,7 @@ if [ "$1" = mcp ] && [ "$2" = add ]; then
   shift 2
   while [ $# -gt 0 ]; do
     case "$1" in
-      --scope|--transport|--header) shift 2 ;;
+      --scope|--transport|--header|--client-id|--callback-port) shift 2 ;;
       *) printf '%s\n' "$1" >> "$HOME/claude.mcp"; break ;;
     esac
   done
@@ -409,7 +409,9 @@ for name in curl hdiutil; do
 done
 
 echo "install: the MCP step adds each server to Claude Code and Codex"
-MCP_NAMES=$'agentweb\nbrowseros-neo\ncontext7\ndatadog\ngranola\nnotion\nopenaiDeveloperDocs\nparallel-search\nposthog\nratel\nslack\nvibeflow'
+MCP_NAMES=$'agentweb\nbrowseros-neo\ncontext7\ndatadog\ngranola\nnotion\nopenaiDeveloperDocs\nparallel-search\nposthog\nratel\nratel-admin\nslack\nvibeflow'
+# Slack needs a registered client. The public client ID belongs to Claude Code, so Codex does not get slack.
+CODEX_MCP_NAMES="$(print -r -- "$MCP_NAMES" | grep -vx slack)"
 codex_servers() { sed -n 's/^\[mcp_servers\.\(.*\)\]$/\1/p' "$TMP/home/.codex/config.toml" | LC_ALL=C sort; }
 claude_servers() { LC_ALL=C sort "$TMP/home/claude.mcp" 2>/dev/null; }
 reset_home
@@ -417,17 +419,19 @@ reset_calls
 run_step configure_mcp_servers
 assert_exit "$RC" 0 "the MCP step succeeds"
 assert_eq "$(claude_servers)" "$MCP_NAMES" "Claude Code gets each MCP server"
-assert_eq "$(codex_servers)" "$MCP_NAMES" "Codex gets each MCP server"
-assert_contains "$(calls claude)" "mcp add --scope user context7 -- npx -y @upstash/context7-mcp --api-key SECRET-Context7-API-Key" "Claude Code gets the context7 key as an argument"
+assert_eq "$(codex_servers)" "$CODEX_MCP_NAMES" "Codex gets each MCP server but slack"
+assert_contains "$(calls claude)" "mcp add --scope user --transport http context7 https://mcp.context7.com/mcp --header Authorization: Bearer SECRET-Context7-API-Key" "Claude Code gets the hosted context7 (no npx)"
 assert_contains "$(calls claude)" "mcp add --scope user --transport http agentweb https://mcp.agentweb.us/mcp --header Authorization: Bearer SECRET-AgentWeb-API-Key" "Claude Code gets the agentweb key as a header"
 assert_contains "$(calls claude)" "mcp add --scope user --transport http notion https://mcp.notion.com/mcp"$'\n' "an OAuth server has no header"
+assert_contains "$(calls claude)" "mcp add --scope user --transport http --client-id 1601185624273.8899143856786 --callback-port 3118 slack https://mcp.slack.com/mcp"$'\n' "Claude Code gets slack with the registered client"
+assert_contains "$(calls claude)" "mcp add --scope user --transport http ratel-admin https://app.ratel.sh/api/admin/mcp"$'\n' "Claude Code gets ratel-admin"
 codex_config="$(<"$TMP/home/.codex/config.toml")"
-assert_contains "$codex_config" $'[mcp_servers.context7]\ncommand = "npx"\nargs = ["-y", "@upstash/context7-mcp", "--api-key", "SECRET-Context7-API-Key"]' "Codex gets the context7 command"
+assert_contains "$codex_config" $'[mcp_servers.context7]\nurl = "https://mcp.context7.com/mcp"\nhttp_headers = { Authorization = "Bearer SECRET-Context7-API-Key" }' "Codex gets the hosted context7 (no npx)"
 assert_contains "$codex_config" $'[mcp_servers.parallel-search]\nurl = "https://search.parallel.ai/mcp"\nhttp_headers = { Authorization = "Bearer SECRET-Parallel-API-Key" }' "Codex gets the parallel-search header"
 assert_contains "$codex_config" $'[mcp_servers.datadog]\nurl = "https://mcp.datadoghq.eu/v1/mcp?toolsets=all"\n' "Codex gets the datadog url"
 assert_eq "$(sort -u "$TMP/home/op.env")" "OP_BIOMETRIC_UNLOCK_ENABLED=true" "the MCP step reads the keys with the 1Password app integration on"
 assert_eq "$(cat "$TMP/out" "$TMP/err" | grep -c SECRET)" 0 "no key shows in the output"
-assert_contains "$(<"$TMP/out")" "Sign in to the OAuth MCP servers on this Mac: notion granola posthog ratel datadog slack vibeflow" "the step lists the OAuth servers"
+assert_contains "$(<"$TMP/out")" "Sign in to the OAuth MCP servers on this Mac: notion granola posthog ratel ratel-admin datadog slack vibeflow" "the step lists the OAuth servers"
 before="$(tree_snapshot)"
 reset_calls
 run_step configure_mcp_servers
@@ -443,9 +447,31 @@ print -r -- Context7-API-Key > "$TMP/home/op.missing"
 run_step configure_mcp_servers
 assert_exit "$RC" 0 "the MCP step succeeds with a missing key"
 assert_eq "$(claude_servers)" "$(print -r -- "$MCP_NAMES" | grep -vx context7)" "Claude Code gets every server but context7"
-assert_eq "$(codex_servers)" "$(print -r -- "$MCP_NAMES" | grep -vx context7)" "Codex gets every server but context7"
+assert_eq "$(codex_servers)" "$(print -r -- "$CODEX_MCP_NAMES" | grep -vx context7)" "Codex gets every server but context7"
 assert_contains "$ERR" "Warning: MCP context7: no key" "the step warns about the missing key"
 assert_eq "$(cat "$TMP/out" "$TMP/err" | grep -c SECRET)" 0 "no key shows in the output"
+
+echo "install: Codex gets Slack from its plugin"
+reset_home
+reset_calls
+run_step install_codex_slack_plugin
+assert_exit "$RC" 0 "the Codex Slack step succeeds"
+assert_contains "$(calls codex)" "plugin add slack@openai-curated-remote" "Codex gets the Slack plugin"
+mkdir -p "$TMP/home/.codex/plugins/cache/openai-curated-remote/slack"
+reset_calls
+run_step install_codex_slack_plugin
+assert_eq "$(calls codex)" "" "the second run does not install the Slack plugin again"
+reset_home
+run_step 'codex() { return 1; }; install_codex_slack_plugin'
+assert_exit "$RC" 0 "a failed Slack plugin does not stop the install"
+assert_contains "$ERR" "Warning: Codex: the Slack plugin is not installed" "the step warns about the failed Slack plugin"
+
+echo "install: a stdio MCP server gets its key as the last argument"
+reset_home
+reset_calls
+run_step 'MCP_SERVERS=("local|stdio|npx -y local-mcp --api-key|key|op://Remote Agents/Local/credential|"); configure_mcp_servers'
+assert_contains "$(calls claude)" "mcp add --scope user local -- npx -y local-mcp --api-key SECRET-Local" "Claude Code gets the command and the key"
+assert_contains "$(<"$TMP/home/.codex/config.toml")" $'[mcp_servers.local]\ncommand = "npx"\nargs = ["-y", "local-mcp", "--api-key", "SECRET-Local"]' "Codex gets the command and the key"
 
 echo "install: the key env var wins over 1Password"
 reset_home
@@ -581,7 +607,7 @@ before="$(tree_snapshot)"
 check_install
 out="$(<"$TMP/out")"
 assert_exit "$RC" 1 "--check exits 1 when an item is missing"
-for line in "missing brewfile ripgrep" "missing package runcat" "missing package tmux" "missing link ~/.zshrc" "missing mcp-claude notion" "missing mcp-codex context7" "missing 1password signed-in"; do
+for line in "missing brewfile ripgrep" "missing package runcat" "missing package tmux" "missing link ~/.zshrc" "missing mcp-claude notion" "missing mcp-codex context7" "missing mcp-codex slack" "missing 1password signed-in"; do
   assert_contains "$out"$'\n' $'\n'"$line"$'\n' "--check prints: $line"
 done
 assert_eq "$(tree_snapshot)" "$before" "--check does not change the sandbox HOME"
@@ -604,6 +630,7 @@ ln -s "$home/dotfile/.claude/skills" "$home/.claude/skills"
 ln -s "$home/dotfile/AGENTS_GLOBAL.md" "$home/.codex/AGENTS.md"
 print -r -- "$MCP_NAMES" > "$home/claude.mcp"
 for name in ${(f)MCP_NAMES}; do printf '[mcp_servers.%s]\n' "$name"; done > "$home/.codex/config.toml"
+mkdir -p "$home/.codex/plugins/cache/openai-curated-remote/slack"
 : > "$home/op.signedin"
 runcat_support="$home/Library/Containers/com.kyome.RunCat/Data/Library/Application Support/RunCat"
 mkdir -p "$home/Applications/RunCat.app" "$runcat_support/$RUNNER_ID"
