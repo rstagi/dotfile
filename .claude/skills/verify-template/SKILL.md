@@ -20,7 +20,7 @@ A verify skill proves that the changed behavior works in the real app. It does n
 - Make it fast. Start only the services that the smoke test needs. Do only the flows that the change touches.
 - Make it reliable. It gives the same result on each run. It waits for a condition, never for a fixed time. It uses a free port, test data and a clean state.
 - It exercises the change from end to end, as a user does:
-  - a web app: open the page in a browser (the `agent-browser` skill) and do the user flow,
+  - a web app: open the page in a browser and do the user flow,
   - a mobile app: run the app in a simulator and do the user flow,
   - a backend: start the service and send real requests to the changed endpoint,
   - a CLI: run the real command with real arguments.

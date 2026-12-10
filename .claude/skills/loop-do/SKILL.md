@@ -49,7 +49,7 @@ Write a short plan in chat. Do not ask the user to approve it. The plan has:
 ## 4. Build
 
 1. Make one branch for the work: `<type>/<outcome-slug>`. Do not work on the default branch.
-2. Do each phase. Follow the `engineering-standards` skill. Use the `tdd` skill for backend, business logic and libraries.
+2. Do each phase. Follow the `engineering-standards` skill. Use TDD for backend, business logic and libraries.
 3. Run independent phases in parallel only in Claude Code:
    - Give each independent phase to one subagent in its own worktree.
    - Run at most 3 subagents at one time.

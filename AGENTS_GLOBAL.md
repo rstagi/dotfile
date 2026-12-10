@@ -41,7 +41,7 @@ At the end of each plan give me a list of unresolved questions, if any. Make the
 ## TDD
 
 - When working on the frontend, TDD is not mandatory unless working on business logic.
-- For everything else, including backend, business logic, and libraries, use the tdd skill.
+- For everything else, including backend, business logic, and libraries, use TDD: write a failing test, make it pass, then refactor.
 - Prefer the test that is hardest to fool: end-to-end tests of real user flows first, then property tests, then differential tests for migrations and rewrites. See `~/dotfile/CODING_STANDARDS.md` → Test types.
 - Never skip a flaky test. Never add a sleep or a retry to make it pass. Find the root cause. When you cannot find it, remove the test and write the reason in the commit message and in the PR description.
 
@@ -85,7 +85,7 @@ Use the `parallel-search` MCP for up-to-date info beyond knowledge cutoff: `web_
 
 ## Browser Automation
 
-Use the agent-browser skill for browser automation. Use `--session <name>` to preserve sessions.
+Use the `browseros-neo` MCP for browser automation.
 
 ## Simplified Technical English (STE)
 

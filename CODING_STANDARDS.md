@@ -65,7 +65,7 @@ Choose the test that is hardest to fool. Use this order:
    - equivalence with a simple reference implementation.
 3. **Differential tests for migrations and rewrites.** The old system is the oracle. Give random or sampled inputs to the old and the new system. Normalize the 2 outputs and compare them. An allow-list holds the approved differences. Each other difference is a failure.
 
-Unit tests through TDD stay the rule for domain and business logic (the `tdd` skill).
+Unit tests through TDD stay the rule for domain and business logic.
 
 ### Flaky tests
 

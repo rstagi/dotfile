@@ -21,8 +21,6 @@ These rules apply to every plan, every execution and every review. When a step n
 | Review a PR or a branch | `pr-review` | Each review of a PR or a branch. |
 | Smoke-test the change from end to end | the repository `verify` skill | Before each commit and before each PR. |
 | Write a repository verify skill | `verify-template` | The repository has no verify skill, or it is slow or flaky. |
-| Diagnose a hard bug or a regression | `diagnosing-bugs` | Something is broken, throws, fails or is slow. |
-| Design a module or a seam | `codebase-design` | A phase adds or changes an interface or a seam. |
 | Write text that an agent reads | `asd-ste100` (Strict) | Task briefs, prompts and messages to agents. |
 
 ## 1. Core principle: fast and erasable
@@ -81,7 +79,7 @@ This applies to each deferred item that you keep: the items in `## Deferred / No
 
 ## 3. Coding standards
 
-Source: `CODING_STANDARDS.md`. Skill: `codebase-design` for seams and module interfaces.
+Source: `CODING_STANDARDS.md`.
 
 - **Minimal footprint.** Few edits to existing files. New files go in the feature folder. No unrelated changes in a feature PR. Renames, refactors, formatting and dependency updates go in their own PR.
 - **Hexagonal slices:** `feature/<name>/{domain,ports,adapters,tests}`. A pure domain with no I/O. Dependencies point inward: adapters → ports → domain. No cross-feature internals. No import cycles.
@@ -120,8 +118,6 @@ Source: `CODING_STANDARDS.md`. Skill: `codebase-design` for seams and module int
 - Reviews read CI first (`gh pr checks`), then build and exercise the change by hand (`pr-review` Step 1).
 
 ## 6. Execution
-
-Skill: `diagnosing-bugs` when a phase is stuck on a failure.
 
 - One work branch per repository, cut from the freshly fetched default branch. One draft PR per repository (per milestone with milestones). An agent always opens a PR as a draft. Only a human marks a PR ready. Never run `gh pr ready`.
 - At most 3 parallel subagents at one time. Each subagent works in its own worktree and commits per logical step.
