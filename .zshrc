@@ -113,3 +113,10 @@ export WHISPER_CPP_MODEL=~/.cache/whisper/ggml-base.bin
 # Ratel dev — run the built CLI from the local repo (no auto-build; rebuild via `pnpm -F @ratel-ai/cli build`)
 alias ratel_dev_latest="node /Users/rstagi/Dev/ratel-ai/ratel/src/integrations/cli/dist/bin.js"
 
+
+# >>> grok installer >>>
+export PATH="$HOME/.grok/bin:$PATH"
+fpath=(~/.grok/completions/zsh $fpath)
+autoload -Uz compinit && compinit -C
+if [[ -s ~/.grok/completions/zsh/_gork ]] && (( ${+functions[compdef]} )); then autoload -Uz _gork && compdef _gork gork; fi
+# <<< grok installer <<<
