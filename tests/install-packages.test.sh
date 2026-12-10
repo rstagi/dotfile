@@ -82,20 +82,22 @@ if [ "$1" = vault ]; then
   exit
 fi
 printf 'OP_BIOMETRIC_UNLOCK_ENABLED=%s\n' "${OP_BIOMETRIC_UNLOCK_ENABLED:-unset}" >> "$HOME/op.env"
-item="$(printf '%s' "$2" | sed 's#^op://Remote Agents/##; s#/credential$##; s# #-#g')"
+# As on a Mac with two 1Password accounts, "op read" fails without "--account my.1password.com".
+[ "$2" = --account ] && [ "$3" = my.1password.com ] || exit 1
+item="$(printf '%s' "$4" | sed 's#^op://Remote Agents/##; s#/credential$##; s# #-#g')"
 printf '%s %s\n' "$1" "$item" >> "$HOME/op.calls"
 grep -qxF "$item" "$HOME/op.missing" 2>/dev/null && exit 1
 printf 'SECRET-%s\n' "$item"
 EOF
 chmod +x "$TMP/fake/claude" "$TMP/fake/op"
 # Stop the test when a host command comes before its fake on PATH.
-# The fake defaults keeps the RunCat runnerId in $HOME/defaults.runnerId. The fake pgrep finds no process.
+# The fake defaults keeps the value of "<domain> <key>" in $HOME/defaults.<domain>.<key>. The fake pgrep finds no process.
 cat > "$TMP/fake/defaults" <<'EOF'
 #!/bin/sh
 printf '%s\n' "$*" >> "$HOME/defaults.calls"
 case "$1" in
-  read) cat "$HOME/defaults.runnerId" 2>/dev/null ;;
-  write) printf '%s\n' "$4" > "$HOME/defaults.runnerId" ;;
+  read) cat "$HOME/defaults.$2.$3" 2>/dev/null ;;
+  write) printf '%s\n' "$4" > "$HOME/defaults.$2.$3" ;;
 esac
 EOF
 for name in osascript open; do
@@ -114,7 +116,7 @@ DEFINITIONS="$(sed '$d' "$ROOT/install.sh")"
 # run_installer <interactive> <shell code> — run install.sh functions in bash. Sets ERR and RC.
 run_installer() {
   local script="$DEFINITIONS"$'\n'"INTERACTIVE_MODE=$1"$'\n'"$2"
-  env -i HOME="$TMP/home" PATH="$TMP/fake:$SYSTEM_PATH" RUNCAT_APP="$TMP/home/Applications/RunCat.app" /bin/bash -c "$script" \
+  env -i HOME="$TMP/home" PATH="$TMP/fake:$SYSTEM_PATH" RUNCAT_APP="$TMP/home/Applications/RunCat.app" RUNCAT_NEO_APP="$TMP/home/Applications/RunCatNeo.app" /bin/bash -c "$script" \
     > "$TMP/out" 2> "$TMP/err" < /dev/null
   RC=$?
   ERR="$(<"$TMP/err")"
@@ -185,7 +187,7 @@ run_step() { run_installer false "$1"; }
 
 # run_full_install — run install.sh with no arguments and answer yes to each question. Sets RC.
 run_full_install() {
-  yes y | env -i HOME="$TMP/home" PATH="$TMP/fake:$SYSTEM_PATH" BELUGA_APP="$TMP/home/Applications/Beluga.app" RUNCAT_APP="$TMP/home/Applications/RunCat.app" \
+  yes y | env -i HOME="$TMP/home" PATH="$TMP/fake:$SYSTEM_PATH" BELUGA_APP="$TMP/home/Applications/Beluga.app" RUNCAT_APP="$TMP/home/Applications/RunCat.app" RUNCAT_NEO_APP="$TMP/home/Applications/RunCatNeo.app" \
     /bin/bash "$ROOT/install.sh" > "$TMP/out" 2> "$TMP/err"
   RC=${pipestatus[2]}
 }
@@ -475,7 +477,7 @@ assert_contains "$(<"$TMP/out")" $'\nok tmux' "the summary reports the next pack
 assert_eq "$(calls brew | grep -c '^install tmux|')" 1 "the install continues after the failed package"
 reset_home
 reset_calls
-env -i HOME="$TMP/home" PATH="$TMP/fake:$SYSTEM_PATH" /bin/bash "$ROOT/install.sh" tmux > "$TMP/out" 2> "$TMP/err" < /dev/null
+env -i HOME="$TMP/home" PATH="$TMP/fake:$SYSTEM_PATH" RUNCAT_APP="$TMP/home/Applications/RunCat.app" RUNCAT_NEO_APP="$TMP/home/Applications/RunCatNeo.app" /bin/bash "$ROOT/install.sh" tmux > "$TMP/out" 2> "$TMP/err" < /dev/null
 assert_exit "$?" 0 "the install exits 0 when each package is ok"
 assert_contains "$(<"$TMP/out")" $'\nok tmux' "the summary has one line for the package"
 
@@ -498,7 +500,7 @@ assert_idempotent runcat run_step 'install_package runcat'
 assert_eq "$(ls "$runcat_dir/$RUNNER_ID")" $'page-0.png\npage-1.png\npage-2.png\npage-3.png\npage-4.png\npage-5.png' "runcat copies the 6 frames"
 assert_eq "$(cmp -s "$ROOT/assets/runcat/ratel/page-3.png" "$runcat_dir/$RUNNER_ID/page-3.png" && echo same)" same "runcat copies the frames as they are"
 assert_eq "$(runcat_list)" '[{"id":"'"$RUNNER_ID"'","order":[0,1,2,3,4,5],"name":"ratel","template":true}]' "runcat makes custom_runners.json with the ratel entry"
-assert_eq "$(<"$TMP/home/defaults.runnerId")" "$RUNNER_ID" "runcat selects the ratel runner (runnerId)"
+assert_eq "$(<"$TMP/home/defaults.com.kyome.RunCat.runnerId")" "$RUNNER_ID" "runcat selects the ratel runner (runnerId)"
 assert_eq "$(calls osascript | grep -c 'quit app \"RunCat\"')" 1 "runcat quits RunCat one time, before the change"
 assert_eq "$(calls open)" "-a RunCat" "runcat opens RunCat one time, after the change"
 # Other runners stay. A second run adds no duplicate.
@@ -520,10 +522,56 @@ assert_contains "$(<"$TMP/out")" "skipped runcat: macOS blocked the write. Add i
 assert_eq "$(calls defaults | grep -c write)" 0 "runcat does not select a runner that it did not add"
 reset_home
 
+echo "install: runcat adds the ratel runner to RunCat Neo"
+NEO_ID=1769D649-A2D2-436C-8736-839D22A28CF7
+neo_dir="$TMP/home/Library/Containers/com.kyome.Neo.RunCat/Data/Library/Application Support/RunCatNeo"
+neo_list() { jq -c . "$neo_dir/CUSTOM_RUNNERS.json" 2>/dev/null; }
+neo_selected() { cat "$TMP/home/defaults.com.kyome.Neo.RunCat.RUNNER_ID" 2>/dev/null; }
+# RunCat Neo is installed: copy the frames as frame-N.png, add the runner, select it, open RunCat Neo.
+reset_home
+reset_calls
+mkdir -p "$TMP/home/Applications/RunCatNeo.app"
+assert_idempotent "runcat neo" run_step 'install_package runcat'
+assert_eq "$(ls "$neo_dir/$NEO_ID")" $'frame-0.png\nframe-1.png\nframe-2.png\nframe-3.png\nframe-4.png\nframe-5.png' "runcat neo copies the 6 frames as frame-N.png"
+assert_eq "$(cmp -s "$ROOT/assets/runcat/ratel/page-3.png" "$neo_dir/$NEO_ID/frame-3.png" && echo same)" same "runcat neo copies page-3.png to frame-3.png"
+assert_eq "$(neo_list)" '[{"frameOrder":[0,1,2,3,4,5],"id":"'"$NEO_ID"'","isTemplate":true,"name":"ratel"}]' "runcat neo makes CUSTOM_RUNNERS.json with the ratel entry"
+assert_eq "$(neo_selected)" "$NEO_ID" "runcat neo selects the ratel runner (RUNNER_ID)"
+assert_eq "$(calls osascript | grep -c 'quit app \"RunCatNeo\"')" 1 "runcat neo quits RunCat Neo one time, before the change"
+assert_eq "$(calls open)" "-a RunCatNeo" "runcat neo opens RunCat Neo one time, after the change"
+assert_eq "$(ls "$TMP/home/Library/Containers" 2>/dev/null)" "com.kyome.Neo.RunCat" "runcat neo does not touch the classic RunCat container"
+# A ratel runner made by hand keeps its id and its frames. Other runners stay.
+reset_home
+reset_calls
+mkdir -p "$TMP/home/Applications/RunCatNeo.app" "$neo_dir/HAND-ID"
+for i in 0 1 2 3 4 5; do print -r -- "hand $i" > "$neo_dir/HAND-ID/frame-$i.png"; done
+print -r -- '[{"frameOrder":[0],"id":"OTHER","isTemplate":false,"name":"cat"},{"frameOrder":[0,1,2,3,4,5],"id":"HAND-ID","isTemplate":true,"name":"ratel"}]' > "$neo_dir/CUSTOM_RUNNERS.json"
+print -r -- HAND-ID > "$TMP/home/defaults.com.kyome.Neo.RunCat.RUNNER_ID"
+run_step 'main runcat'
+assert_contains "$(<"$TMP/out")" $'\nok runcat' "runcat neo accepts a ratel runner made by hand"
+assert_eq "$(<"$neo_dir/HAND-ID/frame-0.png")" "hand 0" "runcat neo keeps the frames of a runner made by hand"
+assert_eq "$(calls osascript)$(calls open)" "" "runcat neo does not restart RunCat Neo when the runner is ready"
+# The runner exists by hand but RunCat Neo selects another runner: select ratel with its existing id.
+reset_calls
+print -r -- cat > "$TMP/home/defaults.com.kyome.Neo.RunCat.RUNNER_ID"
+run_step 'main runcat'
+assert_eq "$(neo_selected)" HAND-ID "runcat neo selects the existing ratel id"
+assert_eq "$(neo_list)" '[{"frameOrder":[0],"id":"OTHER","isTemplate":false,"name":"cat"},{"frameOrder":[0,1,2,3,4,5],"id":"HAND-ID","isTemplate":true,"name":"ratel"}]' "runcat neo adds no second ratel entry"
+# macOS blocks the write into the RunCat Neo container: print the hand-made hint and continue.
+reset_home
+reset_calls
+mkdir -p "$TMP/home/Applications/RunCatNeo.app" "$neo_dir"
+chmod 555 "$neo_dir"
+run_step 'main runcat'
+chmod 755 "$neo_dir"
+assert_exit "$RC" 0 "runcat neo does not fail when the write is blocked"
+assert_contains "$(<"$TMP/out")" "skipped runcat: macOS blocked the write. Add it by hand: RunCat Neo > Settings > Custom Runners, select the 6 frames in ~/dotfile/assets/runcat/ratel/" "runcat neo prints the hand-made hint"
+assert_eq "$(calls defaults | grep -c write)" 0 "runcat neo does not select a runner that it did not add"
+reset_home
+
 echo "install: --check reports the missing items and changes nothing"
 # check_install — run install.sh --check in the sandbox HOME. Sets RC.
 check_install() {
-  env -i HOME="$TMP/home" PATH="$TMP/fake:$SYSTEM_PATH" BELUGA_APP="$TMP/home/Applications/Beluga.app" RUNCAT_APP="$TMP/home/Applications/RunCat.app" \
+  env -i HOME="$TMP/home" PATH="$TMP/fake:$SYSTEM_PATH" BELUGA_APP="$TMP/home/Applications/Beluga.app" RUNCAT_APP="$TMP/home/Applications/RunCat.app" RUNCAT_NEO_APP="$TMP/home/Applications/RunCatNeo.app" \
     /bin/bash "$ROOT/install.sh" --check > "$TMP/out" 2> "$TMP/err" < /dev/null
   RC=$?
 }
@@ -561,7 +609,7 @@ runcat_support="$home/Library/Containers/com.kyome.RunCat/Data/Library/Applicati
 mkdir -p "$home/Applications/RunCat.app" "$runcat_support/$RUNNER_ID"
 cp "$ROOT"/assets/runcat/ratel/page-*.png "$runcat_support/$RUNNER_ID/"
 print -r -- "[$(<"$ROOT/assets/runcat/ratel/runner.json")]" > "$runcat_support/custom_runners.json"
-print -r -- "$RUNNER_ID" > "$home/defaults.runnerId"
+print -r -- "$RUNNER_ID" > "$home/defaults.com.kyome.RunCat.runnerId"
 printf '#!/bin/sh\n' > "$home/.local/bin/grok" && chmod +x "$home/.local/bin/grok"
 check_install
 assert_exit "$RC" 0 "--check exits 0 when each item is present"

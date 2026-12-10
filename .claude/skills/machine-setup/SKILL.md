@@ -35,7 +35,7 @@ Work in `~/dotfile`. Run each command from that folder.
       3. Run the op command again. Click Allow when macOS asks.
 
       Another method: in System Settings, search for "Data shared by 1Password". Turn it on for the terminal.
-   5. `runcat` after the user installs RunCat from the App Store (see "Ask the user"). It adds the custom runner "ratel" to RunCat and selects it. If the result is `skipped runcat: macOS blocked the write`, tell the user the steps in the reason: RunCat > Self-made Runners, then select the 6 frames in `~/dotfile/assets/runcat/ratel/`.
+   5. `runcat` after the user installs RunCat Neo or RunCat from the App Store (see "Ask the user"). It adds the custom runner "ratel" to RunCat Neo when it is installed, else to RunCat, and selects it. If the result is `skipped runcat: macOS blocked the write`, tell the user the steps in the reason. RunCat Neo: RunCat Neo > Settings > Custom Runners. RunCat: RunCat > Self-made Runners. Then the user selects the 6 frames in `~/dotfile/assets/runcat/ratel/`.
 3. Read the last lines of each install. Each requested package has one line:
    - `ok <package>`: the install of the package succeeded.
    - `skipped <package>: <reason>`: the package needs the user. Do the step in the reason, or ask the user for it.
@@ -65,7 +65,7 @@ Ask the user only for these items. Use one short message for each item. Tell the
    - Accessibility: for Rectangle and Raycast.
    - Notifications.
    - Full Disk Access.
-5. **An App Store app.** RunCat is only in the App Store. Tell the user to install it. Then run `./install.sh runcat`.
+5. **An App Store app.** RunCat Neo and RunCat are only in the App Store. Tell the user to install RunCat Neo (or RunCat). Then run `./install.sh runcat`.
 6. **Raycast Cloud Sync.** Do not use a script for this item. Tell the user to sign in to Raycast and turn on Cloud Sync: Raycast > Settings > Cloud Sync. Cloud Sync gives the settings, the extensions, the hotkeys, the snippets and the quicklinks of the old Mac.
 
 ## Manual configurations
@@ -82,8 +82,8 @@ This checklist comes from the "Manual configurations" section of `README.md`. Re
 | Beluga | Remove the quarantine attribute when macOS blocks the app: `xattr -dr com.apple.quarantine /Applications/Beluga.app`. | Click Open Anyway when macOS still blocks the app. |
 | BrowserOS neo | Nothing. | Install it by hand. It has no cask. |
 | lockin | Nothing. | Install it by hand. |
-| RunCat | After the install, run `./install.sh runcat`. | Install it from the App Store. |
-| Login items | Add Raycast, Rectangle and RunCat. Use `osascript -e 'tell application "System Events" to make login item at end with properties {path:"/Applications/<App>.app", hidden:false}'`. Add RunCat after the user installs it. | Accept the macOS prompt for System Events. |
+| RunCat | After the install, run `./install.sh runcat`. | Install RunCat Neo (or RunCat) from the App Store. |
+| Login items | Add Raycast, Rectangle and RunCat. Use `osascript -e 'tell application "System Events" to make login item at end with properties {path:"/Applications/<App>.app", hidden:false}'`. Add RunCat after the user installs it. The path of RunCat Neo is `/Applications/RunCatNeo.app`. | Accept the macOS prompt for System Events. |
 
 You can use `defaults write` for a macOS setting when the README asks for that setting. Do not change a setting that the README does not name.
 

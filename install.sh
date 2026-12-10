@@ -10,9 +10,12 @@ BREWFILE="$SCRIPT_DIR/Brewfile"
 [ -f "$BREWFILE" ] || BREWFILE="$HOME/dotfile/Brewfile"
 BELUGA_APP="${BELUGA_APP:-/Applications/Beluga.app}"
 BELUGA_RELEASE_API="https://api.github.com/repos/beluga-labs/beluga/releases/latest"
-# RunCat comes from the App Store (sandboxed). The runcat step adds the runner of assets/runcat/ratel to its container.
+# RunCat and RunCat Neo come from the App Store (sandboxed). The runcat step adds the runner of assets/runcat/ratel
+# to the container of RunCat Neo when it is installed, else to the container of RunCat.
 RUNCAT_APP="${RUNCAT_APP:-/Applications/RunCat.app}"
 RUNCAT_SUPPORT="$HOME/Library/Containers/com.kyome.RunCat/Data/Library/Application Support/RunCat"
+RUNCAT_NEO_APP="${RUNCAT_NEO_APP:-/Applications/RunCatNeo.app}"
+RUNCAT_NEO_SUPPORT="$HOME/Library/Containers/com.kyome.Neo.RunCat/Data/Library/Application Support/RunCatNeo"
 RUNCAT_ASSETS="$HOME/dotfile/assets/runcat/ratel"
 # MCP servers for Claude Code and Codex: "<name>|<http|stdio>|<url or command>|<auth>|<1Password ref>|<key env var>".
 # <auth> is key, oauth or none. A key server gets its key as a literal Bearer header (http) or as the
@@ -206,9 +209,11 @@ preview_package() {
       echo "  Copy Beluga.app to $BELUGA_APP; remove the quarantine attribute"
       ;;
     runcat)
-      echo "  Skip when $RUNCAT_APP is missing (install RunCat from the App Store)"
-      echo "  Quit RunCat; copy the ratel frames into its container; add the runner to custom_runners.json (jq)"
-      echo "  defaults write com.kyome.RunCat runnerId <id>; open -a RunCat"
+      echo "  Skip when $RUNCAT_NEO_APP and $RUNCAT_APP are missing (install RunCat Neo or RunCat from the App Store)"
+      echo "  RunCat Neo: quit it; copy the ratel frames as frame-N.png; add the runner to CUSTOM_RUNNERS.json (jq)"
+      echo "    defaults write com.kyome.Neo.RunCat RUNNER_ID <id>; open -a RunCatNeo"
+      echo "  RunCat: quit it; copy the ratel frames into its container; add the runner to custom_runners.json (jq)"
+      echo "    defaults write com.kyome.RunCat runnerId <id>; open -a RunCat"
       ;;
   esac
 }
@@ -219,6 +224,8 @@ preview_package() {
 check_install() {
   local name kind ref package pair entry codex_config="$HOME/.codex/config.toml"
   CHECK_MISSING=false
+  # The MCP checks run claude.
+  add_local_bin_to_path
   # One brew list for all items. Each check reads this copy.
   BREW_LIST_CACHE="$(command -v brew > /dev/null && brew list 2>/dev/null)"
   while read -r name kind ref; do
@@ -279,7 +286,8 @@ package_present() {
         [ "$HOME/.claude/CLAUDE.md" -ef "$HOME/dotfile/CLAUDE_GLOBAL.md" ] &&
         [ "$HOME/.codex/AGENTS.md" -ef "$HOME/dotfile/AGENTS_GLOBAL.md" ]
       ;;
-    grok) has_command grok ;;
+    # The Grok install script puts grok in ~/.grok/bin. Only .zshrc adds that folder to PATH.
+    grok) has_command grok || [ -x "$HOME/.grok/bin/grok" ] ;;
     beluga) [ -d "$BELUGA_APP" ] ;;
     runcat) runcat_runner_installed ;;
     *) return 1 ;;
@@ -289,6 +297,11 @@ package_present() {
 # has_command <name> — succeed when <name> is on PATH or in ~/.local/bin (the official install scripts put it there).
 has_command() {
   command -v "$1" > /dev/null || [ -x "$HOME/.local/bin/$1" ]
+}
+
+# add_local_bin_to_path — put ~/.local/bin on PATH. The claude install script puts claude there.
+add_local_bin_to_path() {
+  case ":$PATH:" in *":$HOME/.local/bin:"*) ;; *) export PATH="$HOME/.local/bin:$PATH" ;; esac
 }
 
 # Install prerequisites (always run)
@@ -816,12 +829,14 @@ install_tailscale() {
 }
 
 install_claude_code() {
-  if command -v claude &> /dev/null; then
+  if has_command claude; then
     echo "claude-code is already installed"
   elif want_install "claude-code"; then
     echo "Installing claude-code..."
     curl -fsSL https://claude.ai/install.sh | bash
   fi
+  # claude-config runs claude.
+  add_local_bin_to_path
 }
 
 install_claude_config() {
@@ -840,7 +855,10 @@ install_claude_config() {
     mkdir -p ~/.grok
     replace_with_link "$HOME/dotfile/AGENTS_GLOBAL.md" "$HOME/.grok/AGENTS.md" || return 1
     # Share the agent skills through current/legacy Codex discovery and Ratel Local.
-    if ! ~/dotfile/install-agent-skills.sh --source ~/dotfile/.claude/skills; then
+    # Use the script next to this file, as for the Brewfile. A piped install uses the cloned repo.
+    local skills_installer="$SCRIPT_DIR/install-agent-skills.sh"
+    [ -x "$skills_installer" ] || skills_installer="$HOME/dotfile/install-agent-skills.sh"
+    if ! "$skills_installer" --source ~/dotfile/.claude/skills; then
       echo "Failed to install shared agent skills" >&2
       return 1
     fi
@@ -926,7 +944,8 @@ mcp_key() {
   if [ -n "$2" ] && [ -n "${!2:-}" ]; then
     printf '%s' "${!2}"
   else
-    op read "$1" 2>/dev/null
+    # A Mac with more than one 1Password account needs --account.
+    op read --account "$OP_ACCOUNT" "$1" 2>/dev/null
   fi
 }
 
@@ -961,7 +980,7 @@ add_codex_mcp() {
 
 # Grok Build CLI. The Grok Bot app is a Brewfile entry (grok-bot).
 install_grok() {
-  if command -v grok &> /dev/null; then
+  if command -v grok &> /dev/null || [ -x "$HOME/.grok/bin/grok" ]; then
     echo "grok is already installed"
   elif want_install "grok"; then
     echo "Installing Grok Build..."
@@ -1005,10 +1024,14 @@ copy_beluga_from_latest_dmg() {
   echo "Beluga installed in $BELUGA_APP"
 }
 
-# install_runcat — add the ratel runner to RunCat and select it. Skip when RunCat is not installed.
+# install_runcat — add the ratel runner to RunCat Neo, else to RunCat, and select it. Skip when neither app is installed.
 # macOS can block a write into the container of another app: then print the steps to add the runner by hand.
 install_runcat() {
   local id
+  if [ -d "$RUNCAT_NEO_APP" ]; then
+    install_runcat_neo
+    return
+  fi
   if [ ! -d "$RUNCAT_APP" ]; then
     runcat_skip "install RunCat from the App Store"
     return 0
@@ -1019,7 +1042,7 @@ install_runcat() {
     return 0
   fi
   want_install "the RunCat runner ratel" || return 0
-  quit_runcat
+  quit_runcat RunCat
   if ! copy_runcat_runner "$id"; then
     runcat_skip "macOS blocked the write. Add it by hand: RunCat > Self-made Runners, select the 6 frames in ~/dotfile/assets/runcat/ratel/"
     open -a RunCat
@@ -1036,8 +1059,18 @@ runcat_skip() {
   PACKAGE_SKIP_REASON="$1"
 }
 
-# runcat_runner_installed — succeed when the container has the frames and the entry of the ratel runner, and RunCat selects it.
+# runcat_runner_installed — succeed when the installed RunCat app (RunCat Neo first) has the ratel runner and selects it.
 runcat_runner_installed() {
+  if [ -d "$RUNCAT_NEO_APP" ]; then
+    runcat_neo_runner_installed
+    return
+  fi
+  runcat_classic_runner_installed
+}
+
+# runcat_classic_runner_installed — succeed when the RunCat container has the frames and the entry of the ratel runner,
+# and RunCat selects it.
+runcat_classic_runner_installed() {
   local id frame
   id="$(jq -r .id "$RUNCAT_ASSETS/runner.json" 2>/dev/null)" || return 1
   for frame in "$RUNCAT_ASSETS"/page-*.png; do
@@ -1047,11 +1080,11 @@ runcat_runner_installed() {
     [ "$(defaults read com.kyome.RunCat runnerId 2>/dev/null)" = "$id" ]
 }
 
-# quit_runcat — quit RunCat, so it does not write custom_runners.json over the change. Wait up to 5 s.
+# quit_runcat <app name> — quit the RunCat app, so it does not write its runner list over the change. Wait up to 5 s.
 quit_runcat() {
   local n=0
-  osascript -e 'quit app "RunCat"' > /dev/null 2>&1
-  while pgrep -x RunCat > /dev/null && [ "$n" -lt 10 ]; do
+  osascript -e "quit app \"$1\"" > /dev/null 2>&1
+  while pgrep -x "$1" > /dev/null && [ "$n" -lt 10 ]; do
     sleep 0.5
     n=$((n + 1))
   done
@@ -1066,6 +1099,70 @@ copy_runcat_runner() {
   [ -f "$list" ] || printf '[]\n' > "$list" 2>/dev/null || return 1
   merged="$(jq -c --slurpfile entry "$RUNCAT_ASSETS/runner.json" \
     'if any(.[]; .id == $entry[0].id) then . else . + $entry end' "$list")" || return 1
+  # Write in place (no mv): the file keeps its owner and its attributes in the container.
+  printf '%s\n' "$merged" > "$list" 2>/dev/null
+}
+
+# install_runcat_neo — add the ratel runner to RunCat Neo and select it.
+# Keep the id of a ratel runner that the user made by hand.
+install_runcat_neo() {
+  local id
+  if runcat_neo_runner_installed; then
+    echo "RunCat Neo: the ratel runner is already installed and selected"
+    return 0
+  fi
+  want_install "the RunCat Neo runner ratel" || return 0
+  id="$(runcat_neo_runner_id)" || return 1
+  quit_runcat RunCatNeo
+  if ! copy_runcat_neo_runner "$id"; then
+    runcat_skip "macOS blocked the write. Add it by hand: RunCat Neo > Settings > Custom Runners, select the 6 frames in ~/dotfile/assets/runcat/ratel/"
+    open -a RunCatNeo
+    return 0
+  fi
+  defaults write com.kyome.Neo.RunCat RUNNER_ID "$id"
+  open -a RunCatNeo
+  echo "RunCat Neo: added and selected the ratel runner"
+}
+
+# runcat_neo_runner_installed — succeed when CUSTOM_RUNNERS.json has a ratel entry, its folder has each frame,
+# and RunCat Neo selects it. RunCat Neo encodes the frames again, so the step does not compare their bytes.
+runcat_neo_runner_installed() {
+  local id i
+  id="$(runcat_neo_existing_id)"
+  [ -n "$id" ] || return 1
+  for i in $(jq -r '.order[]' "$RUNCAT_ASSETS/runner.json" 2>/dev/null); do
+    [ -f "$RUNCAT_NEO_SUPPORT/$id/frame-$i.png" ] || return 1
+  done
+  [ "$(defaults read com.kyome.Neo.RunCat RUNNER_ID 2>/dev/null)" = "$id" ]
+}
+
+# runcat_neo_runner_id — print the id of the ratel entry in CUSTOM_RUNNERS.json.
+# Without an entry, print the id of runner.json without its ".com.self" suffix.
+runcat_neo_runner_id() {
+  local id
+  id="$(runcat_neo_existing_id)"
+  [ -n "$id" ] || id="$(jq -r '.id | sub("\\.com\\.self$"; "")' "$RUNCAT_ASSETS/runner.json")" || return 1
+  printf '%s\n' "$id"
+}
+
+# runcat_neo_existing_id — print the id of the first entry named ratel in CUSTOM_RUNNERS.json. Print nothing when there is none.
+runcat_neo_existing_id() {
+  jq -r 'first(.[] | select(.name == "ratel") | .id) // empty' "$RUNCAT_NEO_SUPPORT/CUSTOM_RUNNERS.json" 2>/dev/null
+}
+
+# copy_runcat_neo_runner <id> — copy page-N.png to <id>/frame-N.png and add the runner entry to CUSTOM_RUNNERS.json.
+# Add the entry only when its id is missing. Keep the other runners. Fail when a write fails.
+copy_runcat_neo_runner() {
+  local id=$1 list="$RUNCAT_NEO_SUPPORT/CUSTOM_RUNNERS.json" frame n merged
+  mkdir -p "$RUNCAT_NEO_SUPPORT/$id" 2>/dev/null || return 1
+  for frame in "$RUNCAT_ASSETS"/page-*.png; do
+    n="${frame##*/page-}"
+    cp "$frame" "$RUNCAT_NEO_SUPPORT/$id/frame-$n" 2>/dev/null || return 1
+  done
+  [ -f "$list" ] || printf '[]\n' > "$list" 2>/dev/null || return 1
+  merged="$(jq -c --arg id "$id" --slurpfile runner "$RUNCAT_ASSETS/runner.json" \
+    'if any(.[]; .id == $id) then . else . + [{frameOrder: $runner[0].order, id: $id, isTemplate: $runner[0].template, name: $runner[0].name}] end' \
+    "$list")" || return 1
   # Write in place (no mv): the file keeps its owner and its attributes in the container.
   printf '%s\n' "$merged" > "$list" 2>/dev/null
 }

@@ -70,7 +70,7 @@ The full install runs `brew bundle` on the [Brewfile](Brewfile), then the config
 - `claude-config`: Claude, Codex and Grok agent config, shared skills, and the MCP servers of `MCP_SERVERS` in `install.sh` for Claude Code and Codex. Key servers read their key from 1Password. OAuth servers need a sign-in on each Mac
 - `grok`: Grok Build CLI (official install script)
 - `beluga`: Beluga app from the latest [GitHub release](https://github.com/beluga-labs/beluga/releases) (no cask)
-- `runcat`: the custom RunCat runner "ratel" ([assets/runcat/ratel](assets/runcat/ratel)). RunCat itself comes from the App Store
+- `runcat`: the custom runner "ratel" ([assets/runcat/ratel](assets/runcat/ratel)) for RunCat Neo or RunCat. Both apps come from the App Store
 
 The prerequisites (always installed) are in `PREREQUISITE_FORMULAE` of `install.sh`: git, jq, shellcheck, the JetBrains Mono Nerd Font and others.
 
@@ -124,13 +124,15 @@ Install lockin by hand. It has no cask.
 
 ### RunCat
 
-This package needs to be installed manually from the AppStore.
+Install RunCat Neo (or the classic RunCat) by hand from the App Store.
 
-Then run `./install.sh runcat`. It adds the custom runner "ratel" (the frames in [assets/runcat/ratel](assets/runcat/ratel)) to RunCat and selects it. When RunCat is not installed, it prints `skipped runcat: install RunCat from the App Store`. When macOS blocks the write into the RunCat container, add the runner by hand: RunCat > Self-made Runners, then select the 6 frames in `~/dotfile/assets/runcat/ratel/`.
+Then run `./install.sh runcat`. It adds the custom runner "ratel" (the frames in [assets/runcat/ratel](assets/runcat/ratel)) and selects it. When RunCat Neo is installed, the step uses RunCat Neo. Else it uses RunCat. When neither app is installed, it prints `skipped runcat: install RunCat from the App Store`. When macOS blocks the write into the app container, add the runner by hand:
+- RunCat Neo: RunCat Neo > Settings > Custom Runners, then select the 6 frames in `~/dotfile/assets/runcat/ratel/`.
+- RunCat: RunCat > Self-made Runners, then select the 6 frames in `~/dotfile/assets/runcat/ratel/`.
 
 ### Launch Apps at startup
 
 Go to `Settings > General > Login items` and set the following apps to start when logging in:
 - Raycast
 - Rectangle
-- RunCat
+- RunCat Neo (or RunCat)
