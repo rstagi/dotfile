@@ -1,6 +1,6 @@
 ---
 name: pr-review
-description: Review a pull request or a branch in one round. First, check it out into a local git worktree, read its CI checks and run focused checks of the changed code. CI runs the full test suite. Then give each finding a severity, major, minor or pre-existing, for the PR comments, and a disposition, fix now or defer, for the chat. Security, unprotected breakage and a failing check are always major and fix now. The defer policy of the repository (flag or strict) and the owner decide the disposition of the other findings. Report the footprint of the PR and a verdict that follows the fix-now list. Use this skill when the user asks to review a PR, a pull request or a branch, or to examine changes before a merge. Examples are "review #123", "can you look over this branch" and "review this MR". Use it also when the user does not say the word "skill". Use it instead of a quick diff-only read when the user wants a real review.
+description: Review a pull request or a branch in one round. One round is also one round of an adversarial review loop. First, check it out into a local git worktree, read its CI checks and run focused checks of the changed code. When CI has not finished, run locally what CI runs. Then give each finding a severity, major, minor or pre-existing, for the PR comments, and a class, a (must fix), b (fix in this PR) or c (follow-up), for the chat. Security, unprotected breakage and a failing check are always major and class a. Report the footprint of the PR and a verdict that follows the class a and class b lists. Use this skill when the user asks to review a PR, a pull request or a branch, or to examine changes before a merge. Examples are "review #123", "can you look over this branch" and "review this MR". Use it also when the user does not say the word "skill". Use it instead of a quick diff-only read when the user wants a real review.
 ---
 
 # PR review
@@ -8,7 +8,7 @@ description: Review a pull request or a branch in one round. First, check it out
 > Source of truth for these rules: [`CODING_STANDARDS.md`](../../../CODING_STANDARDS.md). When this skill and that file differ, the file wins. Update the file first.
 
 
-A review judges a PR on two tests. The PR does not break existing behavior. The PR is easy to remove. A diff alone does not show if the code works or if the tests exercise it. Thus this skill always reads the CI result and runs the changed code first. CI runs the full suite. The reviewer runs only focused checks. Then it gives each finding a severity (`[major]`, `[minor]` or `[pre-existing]`) and a disposition (fix now or defer). The severity goes on the PR. The disposition goes only in the chat.
+A review judges a PR on two tests. The PR does not break existing behavior. The PR is easy to remove. A diff alone does not show if the code works or if the tests exercise it. Thus this skill always reads the CI result and runs the changed code first. Then it gives each finding a severity (`[major]`, `[minor]` or `[pre-existing]`) and a class (a, b or c). The severity goes on the PR. The class goes only in the chat or the report.
 
 Do not skip the worktree step when the change looks trivial. A confident but wrong review often starts with a change that looks trivial.
 
@@ -16,7 +16,9 @@ Do not skip the worktree step when the change looks trivial. A confident but wro
 
 ## One round
 
-Review a PR one time. Do not review the same PR again to find new small issues. When the user asks you to check a fix, check only the earlier fix-now items. Also check that the fix adds no new major finding. Do not add new findings to defer in that check.
+This skill does one review round. A code change that touches more than 10 files, or a critical part (auth, billing and payments, security, data migrations and data integrity, infra and deploy, or public APIs), needs an adversarial review: a loop of at most 5 rounds (`CODING_STANDARDS.md` → Adversarial review). Each round of that loop runs this skill. The author fixes the class a items and runs the end checks between rounds.
+
+Do not review the same PR again to find new small issues. A later round, or a check of a fix, checks the fixes and the earlier class a items. It looks for new class a items only. Do not add new class b or class c items in that round.
 
 Each round builds on the earlier rounds. Read the findings of the earlier rounds and the known past failures (`REVIEW.md`, `.claude/RELIABILITY.md`) first. Do not check everything again. One reviewer does the review. Do not add more reviewers.
 
@@ -42,7 +44,7 @@ git worktree add --detach "$REVIEW_WORKTREE" "$REVIEW_REF" || exit 1
 cd "$REVIEW_WORKTREE" || exit 1
 ```
 
-CI runs the full test suite in parallel with the review. NEVER run the full test suite in the worktree. Build the project when you must run it to exercise the change. Run only the targeted tests of the changed code.
+Read CI first. Do not wait for CI. When CI has not finished, or the PR has no CI, run locally the checks that CI runs (`CODING_STANDARDS.md` → End checks). When the author ran the end checks on the same head SHA and gives the output, use that result. Build the project when you must run it to exercise the change.
 
 1. Record the head SHA that you review: `git rev-parse HEAD`. The review is valid only for this commit. When the PR head moves before the post, the review is stale. Review the new head again.
 2. Read the review inputs from the base branch, never from the PR head:
@@ -57,12 +59,12 @@ CI runs the full test suite in parallel with the review. NEVER run the full test
    - Record each failing check: its name and its log URL. This is the evidence for `failing-check`.
    - When a check is pending, continue the review. Read the checks again before you write the verdict.
    - When a required check is still pending at the verdict, write `CI pending: <check names>` at the top of the report.
-4. Run a project check that is not the test suite (for example the architecture tests, the flag off/on matrix, the monitoring check or the delete test) only when CI does not run it. When the PR has no CI, write `No CI: full test suite not run` at the top of the report. Do not run the full test suite instead.
+4. When CI has not finished or does not exist, run the end checks locally: the build, the type checks, the linters, the full test suite and the other CI checks (for example the architecture tests, the flag off/on matrix, the monitoring check or the delete test). Write `No CI: end checks run locally` at the top of the report when the PR has no CI.
 5. Run the `verify` skill of the repository (`.claude/skills/verify/`) when it exists. It starts the app and exercises the change from end to end. Use its output as evidence and its proof for the PR description.
 6. Use the project's own commands (README, CLAUDE.md, package manifests) for focused work only:
    - Install dependencies only when a focused command needs them.
    - Build the project when you must run the changed code.
-   - Run only the tests of the files and folders that the PR changes.
+   - Run the tests of the files and folders that the PR changes first.
    - Run the existing tests of the changed area with the flag off when the PR adds a feature flag.
    - Exercise the change: run the app, call the endpoint or call the function that this PR touches.
    - Run one focused test or command to confirm or refute one finding.
@@ -72,11 +74,11 @@ The exit trap removes the review worktree.
 
 ## Step 2 — Classify each finding
 
-Give each finding one severity (`major`, `minor` or `pre-existing`) and one disposition (fix now or defer). Point to the file and the line. Say what is wrong and why.
+Give each finding one severity (`major`, `minor` or `pre-existing`) and one class (a, b or c). Point to the file and the line. Say what is wrong and why.
 
 ### Hard blocks
 
-A hard block is always `major` and always fix now. Nobody defers it. A finding is a hard block only when it is in one of these 3 categories. Each hard block names its category and its evidence.
+A hard block is always `major` and always class a. A finding is a hard block only when it is in one of these 3 categories. Each hard block names its category and its evidence.
 
 | Category | The finding is blocking when | Evidence |
 |---|---|---|
@@ -99,21 +101,19 @@ Use these lenses to find the other findings:
 
 A finding is `major` when it is a real defect and you have evidence: wrong behavior or a data bug in new code (also behind a flag), a missing test for the main new behavior, or code that breaks a contract that the author wrote. All other findings are `minor`. A finding with only reasoning and no evidence is `minor`.
 
-A finding is `pre-existing` when the defect existed before the PR, and the PR does not add it or make it worse. The author is not responsible for it. It never blocks the PR and never changes the verdict. Put it in Defer. Propose a follow-up only when it deserves one. Else drop it.
+A finding is `pre-existing` when the defect existed before the PR, and the PR does not add it or make it worse. The author is not responsible for it. It never blocks the PR and never changes the verdict. Make it class c only when it deserves a follow-up. Else drop it.
 
 A `.claude/RELIABILITY.md` item whose trigger matches the diff and whose check fails is a finding. Give it a severity like any other finding. Name the item in the finding.
 
-### Disposition and the defer policy
+### Class: a, b or c
 
-The disposition says if this PR fixes the finding (fix now) or if follow-up work fixes it (defer). It never goes on the PR.
+The class says when the finding gets its fix (`CODING_STANDARDS.md` → Review class). It never goes on the PR.
 
-1. Find the defer policy of the repository. Read the line `Review defer policy: flag|strict` in the repository CLAUDE.md or AGENTS.md. When it is not there, use the table in `CODING_STANDARDS.md` (Ratel Cloud is `flag`, Beluga and other open-source repositories are `strict`). When the repository is in neither, propose `strict` for a public repository and `flag` for a private repository, and ask the owner at the checkpoint.
-2. Propose a disposition for each finding that is not a hard block:
-   - `flag`: defer a major behind an off-by-default flag. Fix now a major with no flag. Defer a minor.
-   - `strict`: fix now each major, also behind a flag. Fix now a minor when the fix is small and in the scope of the PR. Propose defer only with a strong reason, for example a fix that needs a separate design or another repository.
-3. Give the reason for each proposal in one sentence. The owner and you decide in the chat. The owner can change any proposal, except a hard block.
+- **a, must fix.** The PR cannot go ready with it open. Each hard block is class a. The author fixes it before the next round.
+- **b, fix in this PR.** It can wait, but the author fixes it after the review loop, in the same PR. Use b when the fix is small, the finding can cause problems, or no feature flag gates the change.
+- **c, follow-up.** Use c only when the change is experimental and an off-by-default flag still gates it, or when the fix needs context to gather first. A class c item is a prerequisite to investigate before the flag cleanup PR merges.
 
-Keep the defer list short and concrete. Remove each item that does not deserve a follow-up ticket.
+Give the reason for each class in one sentence. The owner can change a class in the chat, except for a hard block. Keep the class c list short and concrete. Remove each item that does not deserve a follow-up task.
 
 ### Footprint
 
@@ -131,24 +131,25 @@ When the PR mixes the feature with unrelated changes, propose a split. Examples 
 
 ## Prevention pass
 
-For each fix-now item, give the smallest fix. Then find the condition that let the problem occur, for example a missing check, test, type, validation or boundary. When the evidence shows a structural cause, add the preventive change as a `minor` finding with its own proposed disposition. When the evidence shows an isolated problem, say so. Do not invent a broad refactor.
+For each class a and class b item, give the smallest fix. Then find the condition that let the problem occur, for example a missing check, test, type, validation or boundary. When the evidence shows a structural cause, add the preventive change as a `minor` finding with its own class. When the evidence shows an isolated problem, say so. Do not invent a broad refactor.
 
 ## Step 3 — Report
 
 Write the report in this order:
 
-This report goes in the chat. It is the only place for the dispositions.
+This report goes in the chat. It is the only place for the classes.
 
-1. **Verdict**: `Approve` when no finding is fix now. `Request changes` when one or more findings are fix now. Add the counts and the policy, for example `Request changes. 1 major, 3 minor. Fix now: 2, defer: 2. Defer policy: strict (CLAUDE.md).`
+1. **Verdict**: `Approve` when no finding is class a or class b. `Request changes` when one or more findings are class a or class b. Add the counts and the round, for example `Request changes. 1 major, 3 minor. Class a: 1, b: 2, c: 1. Round 2 of 5.`
 2. **Validation**: the Step 1 commands and the result of each command.
 3. **Footprint**: the count, the list, the discussion flag when the count is more than 3, and the split proposal or `No split recommended.`
-4. **Fix now**: each item with its label, its file:line, its evidence, its fix and, when it is not a hard block, the reason for the disposition. When the list is empty, write `None.`
-5. **Defer**: each item with its label, its file:line, one or two sentences and the reason that it can wait. The `[pre-existing]` items also go here. When the list is empty, write `None.`
-6. **Decisions for the owner**: each proposal that the owner must confirm, for example a major that you propose to defer, or a policy that you guessed. When there is none, omit this section.
+4. **Class a (must fix)**: each item with its label, its file:line, its evidence, its fix and, when it is not a hard block, the reason for the class. When the list is empty, write `None.`
+5. **Class b (fix in this PR)**: each item with its label, its file:line, its fix and the reason for the class. When the list is empty, write `None.`
+6. **Class c (follow-up)**: each item with its label, its file:line, one or two sentences and the reason that it can wait. The `[pre-existing]` items that deserve a follow-up also go here. When the list is empty, write `None.`
+7. **Decisions for the owner**: each class that the owner must confirm, for example a major that you put in class c. When there is none, omit this section.
 
-The report has exactly two finding sections: Fix now and Defer. Do not add other finding sections. When the PR is clean, say so. Do not invent findings to fill a section.
+The report has exactly three finding sections: Class a, Class b and Class c. Do not add other finding sections. When the PR is clean, say so. Do not invent findings to fill a section.
 
-Before you give the report, compare the verdict with the sections. The verdict is `Approve` only when Fix now is empty. When the counts in the verdict do not agree with the lists, fix the counts. When the owner changes a disposition, move the item and update the verdict.
+Before you give the report, compare the verdict with the sections. The verdict is `Approve` only when Class a and Class b are empty. When the counts in the verdict do not agree with the lists, fix the counts. When the owner changes a class, move the item and update the verdict.
 
 ## Finding labels
 
@@ -168,7 +169,7 @@ How to choose:
 - **Never raise a severity.** When you are not sure, the item is `minor`.
 - **A major item needs evidence.** Use the repro or the failing output from Step 1, or the code path. When you only reasoned about a problem, the item is `minor`.
 - **The consequence sets the severity, not the size of the fix.** A one-line fix for wrong behavior is still major. A large refactor that only makes the code clearer is still minor.
-- **The severity does not depend on the flag.** A bug behind a flag is still major. The flag changes only the disposition, through the defer policy.
+- **The severity does not depend on the flag.** A bug behind a flag is still major. The flag changes only the class.
 - **Say what the problem does not affect.** For example: "Plain semantic search is not affected." This makes the severity credible. It also stops a reaction from the author that is too strong.
 - **Keep the label and the text in agreement.** Do not write a `[minor]` item whose text says that the process becomes unusable.
 - When the user changes the severity of an item, change the label and keep the technical content. When the new label does not agree with the text, tell the user. Do not make a verified finding weaker without a statement.
@@ -214,7 +215,7 @@ Run the `visual-explainer` skill in `ship` mode with this output directory. Writ
 - `deviations`: each difference between the PR description and the observed behavior. Use an empty array when there is none.
 - `process` and `setbacks`: optional. Take them from the review rounds, the fix rounds and the CI failures of the PR. Count only what the PR shows. Omit both fields when the PR shows no process cost.
 - `reviews`: one entry with `repository`, `pr`, `head` (the reviewed SHA) and `verdict`. The verdict is the event that you will post, or `COMMENT` when you post nothing. Put the verdict sentence and the footprint in `summary`. Put the Step 1 commands in `validation`.
-- `reviews[0].findings`: each finding. Set `severity` to `major` or `minor`. A pre-existing finding gets `minor` and a `title` that starts with `pre-existing:`. Set `status` to `open` for a fix-now item and to `deferred` for a defer item. Start `title` with the category of a hard block. Put the file and the line in `location`. Put the mechanism and the evidence in `detail`. Put the fix or the follow-up in `fix`.
+- `reviews[0].findings`: each finding. Set `severity` to `major` or `minor`. A pre-existing finding gets `minor` and a `title` that starts with `pre-existing:`. Set `status` to `open` for a class a or class b item and to `deferred` for a class c item. Start `title` with the category of a hard block. Put the file and the line in `location`. Put the mechanism and the evidence in `detail`. Put the fix or the follow-up in `fix`.
 - `reviews[0].split`: the stacked-PR split proposal, or `No split recommended.`
 - `handTest`: the commands that exercise the change, in order. Give each command a `path:line` reference in the PR head.
 - `rollback`: the steps that undo the merge, for example `git revert -m1 <merge-sha>`. Add any data or configuration undo.
@@ -224,13 +225,13 @@ Use the writing rules of the report: be concise, and use no em-dashes or en-dash
 
 **Walkthrough.** Write `narration.json` as the skill tells you. It is the commentary of the page walkthrough: one short text for each section. It explains what the PR does, how it does it, the findings and the hand test. It does not repeat the page. The skill renders the page with the walkthrough, and the screenshots.
 
-**Checkpoint.** Publish the page as the skill tells you. Then show the user the page link, the walkthrough result and the review preview of the next section in one message. When all deterministic checks pass and no hard block is open, post at once ([Posting to GitHub](#posting-to-github)). Else wait for the approval before you post. When the render fails, keep the written report, state the failure and continue to the preview.
+**Checkpoint.** Publish the page as the skill tells you. Then show the user the page link, the walkthrough result and the review preview of the next section in one message. When all deterministic checks pass and no class a item is open, post at once ([Posting to GitHub](#posting-to-github)). Else wait for the approval before you post. When the render fails, keep the written report, state the failure and continue to the preview.
 
 ## Posting to GitHub
 
 Post one GitHub review with `event: "COMMENT"`. The review has only these parts:
 
-1. **One inline comment for each issue**, fix now and defer, on its diff line. Start the comment with its severity label (`[major]`, `[minor]` or `[pre-existing]`). Then write the mechanism, the evidence and the fix in a few sentences.
+1. **One inline comment for each issue**, in each class, on its diff line. Start the comment with its severity label (`[major]`, `[minor]` or `[pre-existing]`). Then write the mechanism, the evidence and the fix in a few sentences.
 2. **A short body.** Do not put the validation, the footprint, the split proposal, a list of the issues or the Step 4 media in it. End it with `:)`.
    - Issues: `We found N major issues and M minor issues. :)` Omit a part with a count of zero, for example `We found 2 minor issues. :)`.
    - Pre-existing issues: add `We also found P pre-existing issues.` before the `:)`.
@@ -238,9 +239,9 @@ Post one GitHub review with `event: "COMMENT"`. The review has only these parts:
    - Write "issues", not "items".
    - When the PR changes its own checks, add the Step 1 note.
 
-**Never put the disposition on the PR.** Do not write "defer", "follow-up", "fix before the merge" or the defer policy in a comment or in the body. The dispositions stay in the chat report.
+**Never put the class on the PR.** Do not write "class a", "follow-up" or "fix before the merge" in a comment or in the body. The classes stay in the chat report.
 
-Post the findings only in a single-shot review or in the last review round. In an earlier round, fix the fix-now items at once, and post nothing.
+Post the findings only in a single-shot review or in the last round of an adversarial review. In an earlier round, the author fixes the class a items at once, and nothing is posted.
 
 **Proof of work in the PR description.** Each PR needs proof of the changed behavior in an actual run: screenshots, screen recordings or terminal sessions of the real program. When the PR description has no proof, capture it in Step 1 and add it. Do not add proof to the review or to a PR comment. A terminal GIF of the program at work is good proof. Never upload a recording or a screenshot that only shows a test suite or a unit test run. Never add the Step 4 screenshots of the review page.
 
@@ -251,10 +252,10 @@ Post the findings only in a single-shot review or in the last review round. In a
 
 **When to post.** Step 4 is the checkpoint. Print the review body, then each inline comment with its `path:line`, then the proof files for the PR description.
 
-- Post with no human approval only when all deterministic checks pass and no hard block is open. All checks pass when CI is green, and the local checks and the `verify` skill pass.
-- When a check fails or is pending, or a hard block is open, stop. Ask "Post this review on PR <url>?" in the chat. Post only after a human approves it. A headless run that cannot ask writes the review to a file and does not post it.
+- Post with no human approval only when all deterministic checks pass and no class a item is open. All checks pass when the end checks pass and no CI check fails. A pending CI check does not stop the post.
+- When a check fails, or a class a item is open, stop. Ask "Post this review on PR <url>?" in the chat. Post only after a human approves it. A headless run that cannot ask writes the review to a file and does not post it.
 - Before the post, check that the PR head is still the SHA that you reviewed (`gh pr view <n> --json headRefOid`). When it moved, the review is stale. Do not post it. Review the new head.
-- Never mark the PR ready. Never merge it.
+- This skill does not mark the PR ready. The author marks it ready after the review loop (`CODING_STANDARDS.md` → Pull requests and proof of work). Never merge the PR.
 
 Getting the line anchors right, which is the part that bites:
 

@@ -22,8 +22,14 @@ Fight entropy. Leave the code better than you found it.
 
 ## Pull requests and proof of work
 
-- Always open a PR as a draft (`gh pr create --draft`). A human marks it ready. Never run `gh pr ready`.
-- Post a PR review with no human approval only when all deterministic checks pass: CI is green, and the local checks and the verify skill pass. When a check fails or is pending, or a hard block is open, stop and ask a human in chat before you post. A headless run that cannot ask writes the review to a file and does not post it.
+These rules apply to all development work: each coding task, loop-do, Beluga advanced planning, task briefs and reviews. Details: `~/dotfile/CODING_STANDARDS.md`.
+
+- Open the PR early, as a draft (`gh pr create --draft`), after the first meaningful commit. Start its title with `WIP: `. Do not wait for the full implementation.
+- Review each code change. Do an adversarial review (a loop of at most 5 review rounds) when the change touches more than 10 files, or touches auth, billing, security, data migrations or data integrity, infra or deploy, or public APIs. Give each finding a class: a (must fix), b (fix in this PR) or c (follow-up). Fix the class a items between rounds. After the loop, fix the class b items. Class c items become follow-ups. See `CODING_STANDARDS.md` → Review rules.
+- Never write the class of a finding on the PR. Keep it in the chat or the report.
+- Mark the PR ready when the end checks pass, the review ends and the proof is attached. Run `gh pr ready` and remove `WIP: ` from the title. Leave the PR a draft only when work is still in progress or a developer must give major input, for example when 5 review rounds left class a items open. Then tell me the reason in chat.
+- When a feature flag gates the change, also open a flag cleanup PR as a draft, stacked on the feature branch. Its description lists the class c follow-ups as prerequisites to investigate before its merge.
+- Post a PR review with no human approval only when all deterministic checks pass (the end checks pass and no CI check fails) and no class a item is open. When a check fails or a class a item is open, stop and ask a human in chat before you post. A headless run that cannot ask writes the review to a file and does not post it.
 - Never merge a PR.
 - Always produce proof of work for a PR, from the run of the repository verify skill: screenshots, screen recordings or terminal sessions of an actual run. A terminal GIF of the program at work is good proof. A recording that only shows a test suite or a unit test run is not proof.
 - Attach the visual proof to the PR description, in one `## Proof` section. Convert each recording to a GIF. Never show secrets or real user data.
@@ -37,6 +43,8 @@ Fight entropy. Leave the code better than you found it.
 
 At the end of each plan give me a list of unresolved questions, if any. Make them extremely concise, sacrificing grammar for the sake of concision.
 
+A plan with code work follows the `engineering-standards` skill → Planning. It has an `Adversarial review` phase when that review is required. It has a flag cleanup PR step when a feature flag gates the change.
+
 ## TDD
 
 - When working on the frontend, TDD is not mandatory unless we're working on a piece of business logic.
@@ -46,12 +54,12 @@ At the end of each plan give me a list of unresolved questions, if any. Make the
 
 ## Running Tests Locally
 
-- NEVER run the full test suite locally. The CI checks of the PR run it.
-- Run only the targeted tests of the change: one test file, one test target or one test filter.
-- Each repository has a `verify` skill in `.claude/skills/verify/`. It starts the app and smoke-tests the changed behavior from end to end. Run it before each commit and before each PR. When a repository has no verify skill, propose one (the `verify-template` skill).
-- Before each PR, run the build, the lint, the targeted tests and the verify skill. Run the cheap checks first. Never open a PR when a local check fails.
-- When a check still fails after 3 fix rounds, stop and ask a human.
-- This rule applies to PR reviews too. Build the project and exercise the changed behavior by hand, but do not run the full test suite again. Read the CI checks of the PR (`gh pr checks`) for the full-suite result.
+- During the implementation, run only the targeted tests of the change: one test file, one test target or one test filter.
+- Each repository has a `verify` skill in `.claude/skills/verify/`. It starts the app and smoke-tests the changed behavior from end to end. When a repository has no verify skill, propose one (the `verify-template` skill).
+- At the end of the implementation, run the end checks: all the checks that CI runs (the build, the type checks, the linters, the full test suite), and the verify skill. Do not run them after each phase or commit. Run the cheap checks first. Do not wait for CI.
+- Fix each failing check and run the end checks again. Continue to the next step only when all checks pass.
+- When a check still fails after 5 fix rounds, stop and ask a human.
+- In a PR review, read the CI checks of the PR (`gh pr checks`). When CI has not finished, run the end checks locally. Do not wait for CI.
 
 ## Backend vs Frontend in monorepos
 

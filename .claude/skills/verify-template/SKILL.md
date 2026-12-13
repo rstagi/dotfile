@@ -12,7 +12,7 @@ description: >-
 
 > Source of truth: [`CODING_STANDARDS.md`](../../../CODING_STANDARDS.md) → Verification. When this skill and that file differ, the file wins.
 
-A verify skill proves that the changed behavior works in the real app. It does not replace the tests. CI runs the full test suite. The agent runs the verify skill before each commit and before each PR. The proof of work of a PR comes from the verify run.
+A verify skill proves that the changed behavior works in the real app. It does not replace the tests. The end checks run the full test suite apart from it. The agent runs the verify skill in the end checks of each implementation. The proof of work of a PR comes from the verify run.
 
 ## Rules for the verify skill
 
@@ -42,8 +42,8 @@ A verify skill proves that the changed behavior works in the real app. It does n
 ---
 name: verify
 description: >-
-  Start <app> and do a smoke test of the changed behavior from end to end. Run it before each
-  commit and before each PR. Use it also to make the proof of work of a PR.
+  Start <app> and do a smoke test of the changed behavior from end to end. Run it in the end
+  checks of each implementation. Use it also to make the proof of work of a PR.
 ---
 
 # Verify <app>

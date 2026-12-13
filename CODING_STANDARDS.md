@@ -1,8 +1,8 @@
 # Coding standards: fast and erasable
 
-A plan or a PR passes on two tests. It does not break existing behavior. It is easy to remove. The defer policy of the repository and the owner decide which other concerns the PR fixes and which concerns go to follow-up work.
+A plan or a PR passes on two tests. It does not break existing behavior. It is easy to remove. The review class of each finding (a, b or c) decides which other concerns the PR fixes and which concerns go to follow-up work.
 
-These rules apply to new work. Existing code moves to this layout only in its own refactor PR.
+These rules apply to all development work: each coding task, loop-do, Beluga advanced planning, task briefs and reviews. They apply to new work. Existing code moves to this layout only in its own refactor PR.
 
 ## Minimal footprint
 
@@ -45,7 +45,7 @@ The rules below apply to each change that has a flag, in each policy.
 - The code checks the flag one time, at the wiring point. Do not put flag checks in other places.
 - The relevant tests run with the flag off and with the flag on.
 - Each flag has an owner and a removal note. The removal of a flag is its own small PR.
-- Open the removal PR at the same time as the feature PR. Stack it on the feature PR with `gh stack` (engineering-standards, Stacked PRs). It removes the flag, the off path and the flag-off tests. Its title starts with `chore: remove flag <key>`, and its description says "Do not merge before the flag is on for all users." Each of the 2 PRs links to the other. Nobody merges the removal PR before the owner confirms the full rollout.
+- When a flag gates the change, always open a second PR: the flag cleanup PR. Open it as a draft, stacked on the feature branch with `gh stack` (engineering-standards, Stacked PRs). It removes the flag, the off path and the flag-off tests. Its title starts with `chore: remove flag <key>`. Its description says "Do not merge before the flag is on for all users." Its description also lists each class c review finding as a prerequisite to investigate before the merge (Review rules → Review class). Each of the 2 PRs links to the other. The cleanup PR stays a draft until the owner confirms the full rollout. Nobody merges it before then.
 
 ## Test-driven development
 
@@ -84,25 +84,27 @@ Unit tests through TDD stay the rule for domain and business logic.
   - a backend: on the running service, with real requests,
   - a CLI: with the real command.
 - The verify skill is fast and reliable. A slow or flaky verify skill is a defect. Fix it before other work.
-- The agent runs the verify skill before each commit and before each PR.
+- The agent runs the verify skill in the end checks of the implementation.
 - The proof of work of a PR comes from the verify run.
 - When a repository has no verify skill, the agent proposes one to the owner. The `verify-template` skill tells how to write it. Until it exists, the agent exercises the change by hand.
 
-### Local checks before a PR
+### End checks
 
-- Never run the full test suite locally. CI runs it on the PR.
-- Before each PR, run these local checks. Run the cheap checks first:
+- During the implementation, run only the targeted tests of the change: one file, one target or one filter.
+- Run the end checks at the end of the implementation. Do not run them after each phase, sub-phase or commit.
+- The end checks are all the checks that CI runs, run locally, and the verify skill. Run the cheap checks first:
   1. the build,
-  2. the typecheck and the lint,
-  3. the targeted tests of the change: one file, one target or one filter,
-  4. the verify skill.
-- Never open a PR when a local check fails.
+  2. the type checks and the linters,
+  3. the full test suite,
+  4. the other CI checks, for example the architecture tests, the flag off/on matrix, the monitoring check and the delete test,
+  5. the verify skill.
+- Do not wait for CI. Fix each failing check, then run the end checks again. Continue to the next step only when all end checks pass.
+- Run the end checks again after each fix round of an adversarial review and after the class b fixes (Review rules → Adversarial review).
 
-### Failing checks: stop after 3 fix rounds
+### Failing checks: stop after 5 fix rounds
 
 - A fix round is one fix and one new run of the failing check.
-- When a check still fails after 3 fix rounds, stop. Ask a human in the chat. Give the check, its last output and the 3 fixes that you tried.
-- This limit is for failing checks. The review limit stays at 2 review rounds (Review rules → Process).
+- When a check still fails after 5 fix rounds, stop. Ask a human in the chat. Give the check, its last output and the 5 fixes that you tried. Leave the PR a draft.
 
 ### Commit stamp
 
@@ -130,7 +132,7 @@ Rules:
 - A test with the flag on asserts that the entry point emits at least one span and one product event. This is the monitoring check.
 - The PR description links to the Datadog and PostHog views for the feature, for example a saved query filtered on `feature.<name>.`.
 - Never log or send secrets or raw sensitive data. Product events identify the user only by the same ID that the flag targets.
-- The minimum above blocks only through the monitoring check, when that check exists and fails. Extra metrics, dashboards and alerts are deferred issues.
+- The minimum above blocks only through the monitoring check, when that check exists and fails. Extra metrics, dashboards and alerts are follow-up work.
 
 ## Delete test
 
@@ -139,15 +141,15 @@ Rules:
 
 ## Review rules
 
-A review gives each finding two things: a **severity** and a **disposition**. The severity goes on the PR. The disposition goes only in the chat.
+A review gives each finding two things: a **severity** and a **class**. The severity goes on the PR. The class goes only in the chat or in the report.
 
 ### Hard blocks
 
-These 3 reasons always block a plan or a PR. Nobody defers a hard block:
+These 3 reasons always block a plan or a PR. A hard block is always class a:
 
 1. **Security or safety.** Examples: a leaked secret, an auth or permission bypass, data exposure, and unsafe handling of user data. Also any change that can cause real harm in production.
 2. **Unprotected breakage of existing behavior.** The PR changes current behavior, and no feature flag or equivalent off switch protects it. An existing flag that is on for all users does not protect it (see Feature flags). Or the PR breaks existing tests with the flag off. In a `recommended` repository, a change with an agreed `No flag: <reason>` line is not unprotected breakage.
-3. **A failing deterministic check.** Examples: the architecture tests, the flag off/on test matrix, the monitoring check or the delete test. These block because CI fails, not because a reviewer decides so.
+3. **A failing deterministic check.** Examples: the build, the tests, the architecture tests, the flag off/on test matrix, the monitoring check or the delete test. These block because the check fails, not because a reviewer decides so.
 
 ### Severity: major, minor or pre-existing
 
@@ -156,29 +158,43 @@ These 3 reasons always block a plan or a PR. Nobody defers a hard block:
 - `[pre-existing]`: a defect that existed before the PR. The PR does not add it and does not make it worse. The author is not responsible for it. It never blocks the PR. It becomes a follow-up only when it deserves one.
 - Do not raise a severity. When you are not sure, the finding is minor. A finding with only reasoning and no evidence is minor.
 
-### Disposition: fix now or defer
+### Review class: a, b or c
 
-- A hard block is always "fix now".
-- For each other finding, the agent proposes "fix now" or "defer" with a reason in one sentence. The defer policy of the repository gives the default proposal. The owner and the agent decide in the chat, one finding at a time when necessary.
-- In a run with no owner in the chat (headless, Loop), the run fixes only the hard blocks. It lists each other finding with its proposed disposition for the owner at the next checkpoint. The owner decides there.
+The class tells when the finding gets its fix. Give each finding one class and a reason in one sentence.
 
-### Defer policy of a repository
+- **Class a: must fix.** The PR cannot go ready with this finding open. Each hard block is class a. Use class a also for each other finding that the PR must not ship with.
+- **Class b: fix in this PR.** The finding can wait, but fix it now. Use class b when one of these is true: the fix is small, the finding can cause problems, or no feature flag gates the change.
+- **Class c: follow-up.** Use class c only when one of these is true:
+  - The change is experimental, and an off-by-default flag still gates it.
+  - The fix needs context that you must gather first.
+- A class c item is a prerequisite to investigate before the flag cleanup PR merges. List it in the description of that PR (Feature flags).
+- A pre-existing finding is never class a. Make it class c when it deserves a follow-up. Else drop it.
+- The owner can change a class in the chat. Nobody changes the class of a hard block.
+- Keep the class c list short and concrete. Remove each item that does not deserve a follow-up task. Do not widen the scope of a PR to fix class c items.
 
-| Policy | Default proposal | Repositories |
-|---|---|---|
-| `flag` | Defer a major behind an off-by-default feature flag. Fix now a major with no flag. Defer a minor. | Ratel Cloud |
-| `strict` | Fix now each major, also behind a flag. Fix now a minor when the fix is small and in the scope of the PR. Defer only with a reason, and only when the owner agrees. | Beluga and the other open-source repositories |
+### Adversarial review
 
-Find the policy in this order: the line `Review defer policy: flag` or `Review defer policy: strict` in the repository CLAUDE.md or AGENTS.md, then the table above, then the owner. Until the owner answers, use `strict` for a public repository and `flag` for a private repository.
+An adversarial review is a loop of review rounds. It is required for a code change when one of these is true:
+
+- The change touches more than 10 files.
+- The change touches a critical part of the system, whatever its size: auth, billing and payments, security, data migrations and data integrity, infra and deploy, or public APIs.
+
+Other code changes get one review round. Fix the class a and class b items of that round. Run the end checks again.
+
+The loop:
+
+1. Review the PR head. Give each finding its severity and its class.
+2. When a class a item is open, fix the class a items. Run the end checks (Verification → End checks). They must pass before the next round. Then review again.
+3. A later round checks the fixes and the earlier class a items. It looks for new class a items only.
+4. Stop when no class a item is open. Do at most 5 rounds.
+5. When class a items are still open after 5 rounds, stop. Leave the PR a draft. Ask a human in the chat.
+6. After the loop, fix the class b items in the same PR. Run the end checks again. Do not do another review round.
+7. Class c items become follow-ups. In Beluga, they become board tasks (engineering-standards → Where follow-ups go in Beluga). They also go in the flag cleanup PR description.
 
 Process:
 
-- An adversarial review has at most 2 rounds by default. A round that finds no blocking item ends the review. A blocking item is a finding with the disposition "fix now". A later round checks only the fix of the blocking items. It does not look for new findings to defer.
-- One reviewer does the review. Do not add more reviewers.
+- One reviewer does each round. Do not add more reviewers.
 - Each round reads the findings of the earlier rounds and the known past failures (`REVIEW.md`, `.claude/RELIABILITY.md`). It builds on them. It does not check everything again.
-- Keep the deferred list short and concrete. Remove each item that does not deserve a follow-up ticket.
-- Do not widen the scope of a PR to fix deferred items.
-- Triage deferred issues one time each week, not in the PR.
 
 ### Review inputs: REVIEW.md and RELIABILITY.md
 
@@ -203,23 +219,32 @@ Process:
 
 Posting a review to GitHub:
 
-- Post the review with no human approval only when all deterministic checks pass and no hard block is open. All checks pass when CI is green, and the local checks and the verify skill pass.
-- When a check fails or is pending, or a hard block is open, stop. Show the review preview in the chat. Post only after a human approves it. A headless run that cannot ask writes the review to a file and does not post it.
+- Post the review with no human approval only when all deterministic checks pass and no class a item is open. All checks pass when the end checks pass and no CI check fails. A pending CI check does not stop the post.
+- When a check fails, or a class a item is open, stop. Show the review preview in the chat. Post only after a human approves it. A headless run that cannot ask writes the review to a file and does not post it.
 - Put each issue in an inline comment on its diff line. Start each comment with its severity: `[major]`, `[minor]` or `[pre-existing]`.
-- Never write the disposition on the PR: no "defer", no "follow-up", no "fix before the merge". Report the dispositions in the chat.
+- Never write the class on the PR: no "class a", no "follow-up", no "fix before the merge". Report the classes in the chat or in the report.
 - Keep the review body short. Do not put the validation, the footprint or a list of the issues in it.
   - Write: "We found N major issues and M minor issues." Omit a part with a count of zero. With no issues, write: "We found no issues."
   - When there are pre-existing issues, add: "We also found P pre-existing issues."
   - Write "issues", not "items".
-- A posted review shows the findings only for a single-shot review or for the last round of an adversarial review. In an earlier round, the fixer fixes the blocking items at once, and nothing is posted.
+- A posted review shows the findings only for a single-shot review or for the last round of an adversarial review. In an earlier round, the fixer fixes the class a items at once, and nothing is posted.
 - Put the proof of work in the PR description, as "Pull requests and proof of work" tells you. Do not put it in the review or in a PR comment.
 - Never put screenshots of the review page in the PR.
 
 ## Pull requests and proof of work
 
-- An agent opens each PR as a draft (`gh pr create --draft`). Only a human marks a PR ready. An agent never runs `gh pr ready`.
+- Open the PR early, as a draft. Open it after the first meaningful commit. Do not wait for the full implementation. Use `gh pr create --draft` and start the title with `WIP: `, for example `WIP: Add OAuth token refresh`.
+- Mark the PR ready when all these steps are done:
+  1. The end checks pass (Verification → End checks).
+  2. The review ends: one round, or the adversarial review loop and the class b fixes (Review rules).
+  3. The proof is in the PR description.
+- To mark the PR ready, run `gh pr ready <n>` and remove `WIP: ` from the title (`gh pr edit <n> --title`).
+- Leave the PR a draft only in these 2 cases. Then tell the owner the reason in the chat.
+  1. Work on the PR is still in progress.
+  2. The PR needs major input from a developer. Examples: the change is too risky, or 5 review rounds left class a items open.
+- A flag cleanup PR stays a draft until the owner confirms the full rollout (Feature flags).
 - An agent never merges a PR.
-- An agent posts a review with no human approval only when all deterministic checks pass and no hard block is open. Else it asks a human in the chat first (Review rules → Posting a review to GitHub).
+- An agent posts a review with no human approval only when all deterministic checks pass and no class a item is open. Else it asks a human in the chat first (Review rules → Posting a review to GitHub).
 - An agent always produces proof of work for each PR.
   - Proof shows the changed behavior in an actual run: a screenshot, a screen recording or a terminal session of the real program.
   - Take the proof from the run of the verify skill.

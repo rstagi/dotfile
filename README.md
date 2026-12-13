@@ -76,7 +76,7 @@ The prerequisites (always installed) are in `PREREQUISITE_FORMULAE` of `install.
 
 ## Loop Do
 
-Invoke `/loop-do <request>` in Claude or `$loop-do <request>` in Codex. The skill plans the request in chat, does the work, checks the plan against the code, opens one draft PR with proof and reviews it. It uses no scripts.
+Invoke `/loop-do <request>` in Claude or `$loop-do <request>` in Codex. The skill plans the request in chat and opens an early `WIP: ` draft PR. It does the work, checks the plan against the code, runs all CI checks locally, adds proof, reviews the PR and marks it ready. It uses no scripts.
 
 ## Commit gate
 
