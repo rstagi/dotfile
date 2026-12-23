@@ -88,6 +88,22 @@ Unit tests through TDD stay the rule for domain and business logic.
 - The proof of work of a PR comes from the verify run.
 - When a repository has no verify skill, the agent proposes one to the owner. The `verify-template` skill tells how to write it. Until it exists, the agent exercises the change by hand.
 
+### Where to run the tests
+
+- Run the tests locally. "Locally" means that the agent runs them itself, before CI and not in the PR. It includes a run on the Lucebox.
+- When the Lucebox is available, run the tests and the end checks on it. It is much faster than the Mac. It is available when the Beluga tool `run_options` shows the place `lucebox` as `online`.
+- Use the Beluga tool `run_on_place` with `place: lucebox`. It copies the worktree with its uncommitted changes, runs the command and deletes the copy. Install the dependencies in the same command. Set `timeout_sec`, because the default is 120 seconds.
+- Do not use SSH or a different path to the Lucebox.
+- Run a check on the Mac in these cases:
+  - The Lucebox or the tool is not available.
+  - The check needs macOS, a simulator or a browser on the Mac. The Lucebox runs Linux.
+  - The check needs a secret or a tool that the Lucebox does not have. Never copy a secret to the Lucebox.
+- **ABSOLUTELY IMPORTANT: clean the Lucebox immediately after each run, also when the run fails or stops.**
+  - Never set `keep: true`. Get reports with `artifacts`.
+  - The tool deletes only its copy of the worktree. Make the command remove all other items that it creates: processes, containers, volumes, databases and files outside the copy. Use a shell `trap ... EXIT` for this.
+  - Remove only the items that your run created. Other work runs on the Lucebox.
+  - Read the tool result. It must say that the worktree is gone. When it does not, or when an item stays, remove the item. If you cannot remove it, tell the user.
+
 ### End checks
 
 - During the implementation, run only the targeted tests of the change: one file, one target or one filter.

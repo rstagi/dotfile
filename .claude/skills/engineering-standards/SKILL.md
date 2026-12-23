@@ -115,6 +115,7 @@ Source: `CODING_STANDARDS.md`.
 
 - While working, run only the targeted tests of the change: one file, one target or one filter.
 - **Phase Verify** = only the targeted tests of the phase.
+- **Where** (`CODING_STANDARDS.md` → Where to run the tests). "Locally" means that you run the tests yourself, not in the PR. When the Lucebox is available, run them there with the Beluga tool `run_on_place`. Else run them on the Mac. **ABSOLUTELY IMPORTANT:** clean the Lucebox immediately after each run, also when the run fails or stops.
 - **End checks** (`CODING_STANDARDS.md` → End checks) = all the checks that CI runs, run locally (the build, the type checks, the linters, the full test suite and the other CI checks), and the repository `verify` skill. Run them at the end of the implementation, on the final tree. Do not run them after each phase, sub-phase or commit. Run the cheap checks first.
 - Do not wait for CI. Fix each failing check and run the end checks again. Go to the next step only when all end checks pass.
 - Run the end checks again after each fix round of an adversarial review and after the class b fixes (section 7).

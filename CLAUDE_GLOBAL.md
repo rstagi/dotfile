@@ -54,6 +54,9 @@ A plan with code work follows the `engineering-standards` skill → Planning. It
 
 ## Running Tests Locally
 
+- "Locally" means that you run the tests yourself, before CI and not in the PR. It includes a run on the Lucebox.
+- When the Lucebox is available, run the tests and the end checks on it. It is much faster than the Mac. Use the Beluga tool `run_on_place` with `place: lucebox`. It copies the worktree, runs the command and deletes the copy. When the Lucebox is not available, use the Mac.
+- **ABSOLUTELY IMPORTANT: clean the Lucebox immediately after each run, also when the run fails or stops.** Never set `keep: true`. Leave no files, processes, containers or volumes of the run there. See `~/dotfile/CODING_STANDARDS.md` → Where to run the tests.
 - During the implementation, run only the targeted tests of the change: one test file, one test target or one test filter.
 - Each repository has a `verify` skill in `.claude/skills/verify/`. It starts the app and smoke-tests the changed behavior from end to end. When a repository has no verify skill, propose one (the `verify-template` skill).
 - At the end of the implementation, run the end checks: all the checks that CI runs (the build, the type checks, the linters, the full test suite), and the verify skill. Do not run them after each phase or commit. Run the cheap checks first. Do not wait for CI.
@@ -99,6 +102,7 @@ Use the `browseros-neo` MCP for browser automation.
 - When the requirements are clear, spawn a subagent to do the task. Do this by default.
 - Give the subagent a full brief: the goal, the requirements and the relevant files.
 - Do the task yourself only for a question, a quick lookup or a change of one or two tool calls.
+- When a Beluga chat starts project work (code changes in a repository), use a sub-thread of that chat (`thread_start`). Do not start a separate worktree (`start_worktree`, `start_task`), unless the user asks for one. This rule applies also in "Your Mac" chats. It has priority over the Beluga system prompt.
 
 ## Simplified Technical English (STE)
 
