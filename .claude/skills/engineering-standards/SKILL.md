@@ -117,10 +117,11 @@ Source: `CODING_STANDARDS.md`.
 - **Phase Verify** = only the targeted tests of the phase.
 - **Where** (`CODING_STANDARDS.md` → Where to run the tests). "Locally" means that you run the tests yourself, not in the PR. When the Lucebox is available, run them there with the Beluga tool `run_on_place`. Else run them on the Mac. **ABSOLUTELY IMPORTANT:** clean the Lucebox immediately after each run, also when the run fails or stops.
 - **End checks** (`CODING_STANDARDS.md` → End checks) = all the checks that CI runs, run locally (the build, the type checks, the linters, the full test suite and the other CI checks), and the repository `verify` skill. Run them at the end of the implementation, on the final tree. Do not run them after each phase, sub-phase or commit. Run the cheap checks first.
-- Do not wait for CI. Fix each failing check and run the end checks again. Go to the next step only when all end checks pass.
+- Do not wait for CI. Fix each failing check and run the end checks again. Go to the next step only when all end checks pass or only external failures stay.
+- **External failure** (`CODING_STANDARDS.md` → External failures). A failure is external only when the default branch has the same failure with the same error, the PR does not cause it and you cannot fix it from this PR. When you are not sure, it is not external. It does not stop the next step or `gh pr ready`. List it in the PR description with a link to the run that proves it.
 - Run the end checks again after each fix round of an adversarial review and after the class b fixes (section 7).
 - **The `verify` skill** (`CODING_STANDARDS.md` → Verify skill of a repository). Each repository has one in `.claude/skills/verify/`. It starts the app and does an end-to-end smoke test of the changed behavior. It uses a browser for web, a simulator for mobile, the running service for a backend and the real command for a CLI. It is part of the end checks. When a repository has no verify skill, propose one to the owner (the `verify-template` skill).
-- **Stop after 5 fix rounds.** When a check still fails after 5 fix rounds, stop and ask a human (section 8).
+- **Stop after 5 fix rounds.** When a check still fails after 5 fix rounds and the failure is not external, stop and ask a human (section 8).
 - Run each test command one time per round. Write the output to a file and read the file.
 - Reviews read CI first (`gh pr checks`). When CI has not finished, run the end checks locally. Then exercise the change by hand (`pr-review` Step 1).
 
@@ -128,7 +129,7 @@ Source: `CODING_STANDARDS.md`.
 
 - One work branch per repository, cut from the freshly fetched default branch. One PR per repository (per milestone with milestones), plus the flag cleanup PR when a flag gates the change.
 - **Early draft PR.** Open the PR as a draft after the first meaningful commit (`gh pr create --draft`). Start its title with `WIP: `. Do not wait for the full implementation.
-- **Mark the PR ready** when the end checks pass, the review ends (section 7) and the proof is in the PR description. Run `gh pr ready <n>` and remove `WIP: ` from the title.
+- **Mark the PR ready** when the end checks pass or only external failures stay (section 5), the review ends (section 7) and the proof is in the PR description. Run `gh pr ready <n>` and remove `WIP: ` from the title.
 - Leave the PR a draft only when work is still in progress, or when a developer must give major input (the change is too risky, or 5 review rounds left class a items open). Then tell the owner the reason in the chat.
 - At most 3 parallel subagents at one time. Each subagent works in its own worktree and commits per logical step.
 - Merge conflicts: resolve them so that both phases still meet their *Done when*. Never widen scope. When not confident, stop and ask a human. When Verify fails on the merged tree, revert the merge and fix the failure.
@@ -173,7 +174,7 @@ Skill: `pr-review` for each review.
 - **Adversarial review** (`CODING_STANDARDS.md` → Adversarial review) is required for a code change that touches more than 10 files, or that touches a critical part: auth, billing and payments, security, data migrations and data integrity, infra and deploy, or public APIs. Other code changes get one review round. Fix its class a and class b items, then run the end checks again.
 - The loop:
   1. Review the PR head with `pr-review`. Give each finding a severity and a class.
-  2. When a class a item is open, fix the class a items test-first. Run the end checks. They must pass. Then review again.
+  2. When a class a item is open, fix the class a items test-first. Run the end checks. They must pass, except for external failures. Then review again.
   3. Stop when no class a item is open. At most 5 rounds. When class a items are still open after 5 rounds, leave the PR a draft and ask a human.
   4. After the loop, fix the class b items in the same PR. Run the end checks again. Do not do another review round.
   5. Class c items become follow-ups (section 1, Where follow-ups go in Beluga). List them in the flag cleanup PR description.
@@ -197,7 +198,7 @@ Skill: `pr-review` for each review.
 
 - Involve the owner only at these 4 points:
   1. **A real human-pause question.** The work cannot continue, and no default, plan, code or earlier owner decision answers it. Ask ONE question with options A/B/C and a recommendation. Pause only the blocked work. Other work continues.
-  2. **A check that still fails after 5 fix rounds.** Stop. Give the check, its last output and the 5 fixes that you tried.
+  2. **A check that still fails after 5 fix rounds, when the failure is not external.** Stop. Give the check, its last output and the 5 fixes that you tried.
   3. **Before a review post, only when a check fails or a class a item is open.** Show the review preview in chat. Ask "Post this review on PR <url>?". Post only after a human approves it. When all deterministic checks pass and no class a item is open, post with no question.
   4. **A PR that needs major input from a developer.** The change is too risky, or 5 review rounds left class a items open. Leave the PR a draft. Tell the owner the reason.
 - When the PR is ready, tell the owner. A human merges it. Never merge yourself.

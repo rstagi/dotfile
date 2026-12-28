@@ -2,7 +2,7 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-Follow `CODING_STANDARDS.md` for plans, code and reviews. A plan or a PR blocks only on security, unprotected breakage of existing behavior, or a failing deterministic check. These hard blocks are always fixed. A PR review labels each finding `[major]`, `[minor]` or `[pre-existing]` on the PR. In the chat, it gives each finding a class: a (must fix), b (fix in this PR) or c (follow-up). A pre-existing finding never blocks. A PR opens early as a `WIP: ` draft. The agent runs all CI checks locally at the end, reviews (an adversarial loop of at most 5 rounds for more than 10 files or a critical area), then marks the PR ready. A flagged change also gets a draft flag cleanup PR.
+Follow `CODING_STANDARDS.md` for plans, code and reviews. A plan or a PR blocks only on security, unprotected breakage of existing behavior, or a failing deterministic check. An external failure does not block (`CODING_STANDARDS.md` → External failures). These hard blocks are always fixed. A PR review labels each finding `[major]`, `[minor]` or `[pre-existing]` on the PR. In the chat, it gives each finding a class: a (must fix), b (fix in this PR) or c (follow-up). A pre-existing finding never blocks. A PR opens early as a `WIP: ` draft. The agent runs all CI checks locally at the end, reviews (an adversarial loop of at most 5 rounds for more than 10 files or a critical area), then marks the PR ready. A flagged change also gets a draft flag cleanup PR.
 
 ## Repository Overview
 

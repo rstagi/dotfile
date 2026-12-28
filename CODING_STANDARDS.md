@@ -114,13 +114,25 @@ Unit tests through TDD stay the rule for domain and business logic.
   3. the full test suite,
   4. the other CI checks, for example the architecture tests, the flag off/on matrix, the monitoring check and the delete test,
   5. the verify skill.
-- Do not wait for CI. Fix each failing check, then run the end checks again. Continue to the next step only when all end checks pass.
+- Do not wait for CI. Fix each failing check, then run the end checks again. Continue to the next step only when all end checks pass or only external failures stay (External failures).
 - Run the end checks again after each fix round of an adversarial review and after the class b fixes (Review rules → Adversarial review).
+
+### External failures
+
+- A failure is external only when all these conditions are true:
+  1. The default branch has the same failure: the same check, the same test and the same error. An outage of a service that the check uses is also sufficient proof.
+  2. The PR does not cause the failure and does not make it worse. Compare the errors, not only the test names.
+  3. You cannot fix the cause from this PR. Examples: the cause is in other work, in the CI setup or in an external service.
+- When you are not sure, the failure is not external.
+- An external failure does not stop the next step, an adversarial review round or `gh pr ready`.
+- List each external failure in the PR description. Give the check, the error and a link to the run that proves it.
+- Compare the failures again after each merge or rebase of the default branch.
+- This rule does not change the rule for a review post (Review rules → Posting a review to GitHub).
 
 ### Failing checks: stop after 5 fix rounds
 
 - A fix round is one fix and one new run of the failing check.
-- When a check still fails after 5 fix rounds, stop. Ask a human in the chat. Give the check, its last output and the 5 fixes that you tried. Leave the PR a draft.
+- When a check still fails after 5 fix rounds and the failure is not external, stop. Ask a human in the chat. Give the check, its last output and the 5 fixes that you tried. Leave the PR a draft.
 
 ### Commit stamp
 
@@ -200,7 +212,7 @@ Other code changes get one review round. Fix the class a and class b items of th
 The loop:
 
 1. Review the PR head. Give each finding its severity and its class.
-2. When a class a item is open, fix the class a items. Run the end checks (Verification → End checks). They must pass before the next round. Then review again.
+2. When a class a item is open, fix the class a items. Run the end checks (Verification → End checks). They must pass before the next round, except for external failures. Then review again.
 3. A later round checks the fixes and the earlier class a items. It looks for new class a items only.
 4. Stop when no class a item is open. Do at most 5 rounds.
 5. When class a items are still open after 5 rounds, stop. Leave the PR a draft. Ask a human in the chat.
@@ -251,7 +263,7 @@ Posting a review to GitHub:
 
 - Open the PR early, as a draft. Open it after the first meaningful commit. Do not wait for the full implementation. Use `gh pr create --draft` and start the title with `WIP: `, for example `WIP: Add OAuth token refresh`.
 - Mark the PR ready when all these steps are done:
-  1. The end checks pass (Verification → End checks).
+  1. The end checks pass (Verification → End checks), or only external failures stay (Verification → External failures).
   2. The review ends: one round, or the adversarial review loop and the class b fixes (Review rules).
   3. The proof is in the PR description.
 - To mark the PR ready, run `gh pr ready <n>` and remove `WIP: ` from the title (`gh pr edit <n> --title`).

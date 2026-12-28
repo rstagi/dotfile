@@ -75,7 +75,7 @@ When you are not sure, use **partial**. Fix each partial or missing criterion. T
 ## 6. End checks and proof
 
 1. Run the end checks on the final tree. Do not wait for CI.
-2. Fix each failing check and run the end checks again. Continue only when all checks pass.
+2. Fix each failing check and run the end checks again. Continue only when all checks pass or only external failures stay (`CODING_STANDARDS.md` → External failures). List each external failure in the PR description, with a link to the run that proves it.
 3. Make proof of work from the run of the `verify` skill. Proof is a screenshot, a screen recording or a GIF of a real run of the changed behavior. A run of the tests alone is not proof.
 4. Never show secrets or real user data in the proof.
 5. Push the branch. Put the proof in one `## Proof` section of the PR description.
@@ -91,7 +91,7 @@ When you are not sure, use **partial**. Fix each partial or missing criterion. T
 
 ## 8. Mark the PR ready
 
-1. When the end checks pass, the review ends and the proof is in the PR description, run `gh pr ready <n>`. Remove `WIP: ` from the title with `gh pr edit <n> --title`.
+1. When the end checks pass or only external failures stay, the review ends and the proof is in the PR description, run `gh pr ready <n>`. Remove `WIP: ` from the title with `gh pr edit <n> --title`.
 2. Leave the PR a draft when a developer must give major input, for example when the change is too risky or 5 review rounds left class a items open. Tell the owner the reason.
 3. When a feature flag gates the change, open the flag cleanup PR as a draft, stacked on the feature branch (`CODING_STANDARDS.md` → Feature flags). List the class c items in its description as prerequisites to investigate before its merge. It stays a draft.
 4. Never merge a PR.
@@ -110,7 +110,7 @@ Give a short report in chat:
 - Never invent a check command.
 - Never ask a question that the request, the code or a default answers.
 - Run the end checks at the end of the build, not after each phase or commit.
-- Never mark a PR ready when a check fails.
-- Stop and ask a human when a check still fails after 5 fix rounds.
+- Never mark a PR ready when a check fails, unless the failure is external (`CODING_STANDARDS.md` → External failures).
+- Stop and ask a human when a check still fails after 5 fix rounds and the failure is not external.
 - Never force-push. Never merge.
 - Each PR opens early as a `WIP: ` draft. The agent marks it ready when step 8 allows it.
