@@ -25,11 +25,19 @@ Fight entropy. Leave the code better than you found it.
 These rules apply to all development work: each coding task, loop-do, Beluga advanced planning, task briefs and reviews. Details: `~/dotfile/CODING_STANDARDS.md`.
 
 - Open the PR early, as a draft (`gh pr create --draft`), after the first meaningful commit. Start its title with `WIP: `. Do not wait for the full implementation.
-- Review each code change. Do an adversarial review (a loop of at most 5 review rounds) when the change touches more than 10 files, or touches auth, billing, security, data migrations or data integrity, infra or deploy, or public APIs. Give each finding a class: a (must fix), b (fix in this PR) or c (follow-up). Fix the class a items between rounds. After the loop, fix the class b items. Class c items become follow-ups. See `CODING_STANDARDS.md` → Review rules.
+- In each delegation, separate the original request, explicit owner decisions and agent assumptions. Cite the sources.
+- Require explicit owner confirmation before unrelated removals or material choices that the request leaves open.
+- For flag removal, specify which behavior, paths and tests stay and which go.
+- Before each rewrite, save the old base SHA, head SHA and intended patch. Follow `CODING_STANDARDS.md` → Rewrite evidence after each rebase, squash or stack update.
+- Require a dedicated Adversarial review phase for every PR, including cleanup and stacked PRs. Use one independent agent per round who did no implementation. Never use self-review or bypass review.
+- The reviewer independently checks the evidence against the latest actual target. Check whether a perceived concern caused an agent to change or omit work. Include ethics, legal requirements, provider terms, safety and policy. Report the reason, effect, evidence and owner authorization. Mark unknowns explicitly. Never infer intent from a deletion alone. Never weaken safeguards. Never suppress findings.
+- Post only a complete, current, final review. Never post a blocked review. Keep private details off the PR.
+- Fix class a items first. Fix class b items in this PR. Run checks after each fix. Push fixes before independent review. Track class c follow-ups.
+- Before ready and before a human merges, check independent approval for the final head and current target SHAs. Either change makes the review stale. Repeat the review within five rounds total. If the reviewer, evidence or current approval is unavailable, keep or return the PR to draft. Block merge and tell the owner.
 - Never write the class of a finding on the PR. Keep it in the chat or the report.
 - Mark the PR ready when the end checks pass, the review ends and the proof is attached. Run `gh pr ready` and remove `WIP: ` from the title. An external failure does not stop this step.
 - A failure is external only when you are sure that the PR does not cause it and that you cannot fix it. Proof is necessary: the default branch has the same failure with the same error. List each external failure in the PR description, with a link to the run that proves it. See `CODING_STANDARDS.md` → External failures.
-- Leave the PR a draft only when work is still in progress or a developer must give major input, for example when 5 review rounds left class a items open. Then tell me the reason in chat.
+- Also keep the draft while work continues or a developer must give major input. Tell the owner why.
 - When a feature flag gates the change, also open a flag cleanup PR as a draft, stacked on the feature branch. Its description lists the class c follow-ups as prerequisites to investigate before its merge.
 - Post a PR review with no human approval only when all deterministic checks pass (the end checks pass and no CI check fails) and no class a item is open. When a check fails or a class a item is open, stop and ask a human in chat before you post. A headless run that cannot ask writes the review to a file and does not post it.
 - Never merge a PR.
@@ -45,7 +53,7 @@ These rules apply to all development work: each coding task, loop-do, Beluga adv
 
 At the end of each plan give me a list of unresolved questions, if any. Make them extremely concise, sacrificing grammar for the sake of concision.
 
-A plan with code work follows the `engineering-standards` skill → Planning. It has an `Adversarial review` phase when that review is required. It has a flag cleanup PR step when a feature flag gates the change.
+Each PR plan follows the `engineering-standards` skill → Planning. It has an `Adversarial review` phase for each PR. It has a flag cleanup PR step when a feature flag gates the change.
 
 ## TDD
 

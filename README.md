@@ -76,7 +76,7 @@ The prerequisites (always installed) are in `PREREQUISITE_FORMULAE` of `install.
 
 ## Loop Do
 
-Invoke `/loop-do <request>` in Claude or `$loop-do <request>` in Codex. The skill plans the request in chat and opens an early `WIP: ` draft PR. It does the work, checks the plan against the code, runs all CI checks locally, adds proof, reviews the PR and marks it ready. It uses no scripts.
+Invoke `/loop-do <request>` in Claude or `$loop-do <request>` in Codex. The skill plans the request in chat and opens an early `WIP: ` draft PR. It checks the work against the plan, runs CI checks locally and adds proof. Each PR needs an [independent adversarial review](CODING_STANDARDS.md#adversarial-review), including cleanup and stacked PRs. One agent who did no implementation reviews each round. The approval must match the final head and current target before ready and before a human merges. A blocked review keeps the PR in draft. The skill uses no scripts.
 
 ## Commit gate
 

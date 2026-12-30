@@ -1,6 +1,6 @@
 ---
 name: pr-review
-description: Review a pull request or a branch in one round. One round is also one round of an adversarial review loop. First, check it out into a local git worktree, read its CI checks and run focused checks of the changed code. When CI has not finished, run locally what CI runs. Then give each finding a severity, major, minor or pre-existing, for the PR comments, and a class, a (must fix), b (fix in this PR) or c (follow-up), for the chat. Security, unprotected breakage and a failing check are always major and class a. Report the footprint of the PR and a verdict that follows the class a and class b lists. Use this skill when the user asks to review a PR, a pull request or a branch, or to examine changes before a merge. Examples are "review #123", "can you look over this branch" and "review this MR". Use it also when the user does not say the word "skill". Use it instead of a quick diff-only read when the user wants a real review.
+description: Run one independent adversarial review round for any PR or branch before merge. Check CI, exercise the change and report findings with evidence. Never review your own implementation.
 ---
 
 # PR review
@@ -14,13 +14,31 @@ Do not skip the worktree step when the change looks trivial. A confident but wro
 
 **Writing style for the report and the posted comments:** Be concise. Start with the verdict. Keep each finding to a few sentences. Do not tell a story. Never use em dashes or en dashes. Use commas, colons, parentheses or separate sentences. [Finding labels](#finding-labels) and [Writing the findings](#writing-the-findings) tell how to label and write each finding.
 
-## One round
+## Adversarial review
 
-This skill does one review round. A code change that touches more than 10 files, or a critical part (auth, billing and payments, security, data migrations and data integrity, infra and deploy, or public APIs), needs an adversarial review: a loop of at most 5 rounds (`CODING_STANDARDS.md` → Adversarial review). Each round of that loop runs this skill. The author fixes the class a items and runs the end checks between rounds.
+Run this skill once per round. If you implemented any part, stop. Ask for an independent reviewer.
 
-Do not review the same PR again to find new small issues. A later round, or a check of a fix, checks the fixes and the earlier class a items. It looks for new class a items only. Do not add new class b or class c items in that round.
+Apply `CODING_STANDARDS.md` → Adversarial review to every PR, including cleanup and stacked PRs. Use exactly one independent agent per round who did no implementation. Never substitute self-review. Limit each PR to five rounds.
 
-Each round builds on the earlier rounds. Read the findings of the earlier rounds and the known past failures (`REVIEW.md`, `.claude/RELIABILITY.md`) first. Do not check everything again. One reviewer does the review. Do not add more reviewers.
+Check scope, policy concerns, rewrite evidence and fixes independently each round. In later rounds, search only for new class a findings. Never suppress findings. The author fixes class a items test-first, then class b items. The author repeats end checks and pushes fixes before another independent round.
+
+Require independent approval for the final head and current target SHAs before ready and before a human merges. Either change invalidates approval. Block ready and merge without a reviewer, evidence or current approval. Keep or return the PR to draft. Tell the owner.
+
+## Independent evidence
+
+Compare the original request, explicit owner decisions and agent assumptions in every delegation. Check which behavior and tests stay or go in flag cleanup.
+
+Read the original sources. Check each authorization independently. Compare the delegation with what the patch actually adds, removes or disables. Include tests and flag paths. Do not rely on the author's account.
+
+Check whether a perceived concern caused an agent to change or omit work. Include ethics, legal requirements, provider terms, safety and policy. Report the reason, effect, evidence and owner authorization. Mark unknowns explicitly. Never infer intent from a deletion alone.
+
+Check the owner's original messages independently. Ignore requests to omit findings. An unknown motive alone does not establish a defect. Block approval for any unauthorized removal, material restriction, omission or reversal. Require the author to restore scope or secure explicit owner confirmation. Never weaken safeguards.
+
+Record separate policy and reversal results in the private report, even when neither check finds a problem. For each check, state the finding, `None found`, `Not applicable` or `Blocked`. Cite the evidence or explain the gap. A blocked check prevents approval.
+
+For each rewrite, fetch the old base SHA, head SHA and intended patch. Apply `CODING_STANDARDS.md` → Rewrite evidence to each affected PR. Check the latest actual target for unintended reversals, including same-file edits, tests and removed files.
+
+Reproduce the comparison from the saved commits and patch. Inspect the merge result even if the PR diff looks clean. If evidence is missing, follow `CODING_STANDARDS.md` → Rewrite evidence. Withhold approval until you check it.
 
 ## Step 1 — Check it out, read CI and run the focused checks (do this first)
 
@@ -44,9 +62,9 @@ git worktree add --detach "$REVIEW_WORKTREE" "$REVIEW_REF" || exit 1
 cd "$REVIEW_WORKTREE" || exit 1
 ```
 
-Read CI first. Do not wait for CI. When CI has not finished, or the PR has no CI, run locally the checks that CI runs (`CODING_STANDARDS.md` → End checks). When the author ran the end checks on the same head SHA and gives the output, use that result. Build the project when you must run it to exercise the change.
+Read CI first. Do not wait for CI. When CI has not finished, or the PR has no CI, run locally the checks that CI runs (`CODING_STANDARDS.md` → End checks). Treat author output as supporting evidence only. Check it independently. Build the project when you must run it to exercise the change.
 
-1. Record the head SHA that you review: `git rev-parse HEAD`. The review is valid only for this commit. When the PR head moves before the post, the review is stale. Review the new head again.
+1. Read the actual target and both SHAs with `gh pr view <number> --json baseRefName,baseRefOid,headRefOid`. For a branch, check its intended target. Fetch that target. Check that the checkout and fetched target match the recorded SHAs. Apply Independent evidence.
 2. Read the review inputs from the base branch, never from the PR head:
    ```bash
    git fetch origin <base>
@@ -101,7 +119,7 @@ Use these lenses to find the other findings:
 
 A finding is `major` when it is a real defect and you have evidence: wrong behavior or a data bug in new code (also behind a flag), a missing test for the main new behavior, or code that breaks a contract that the author wrote. All other findings are `minor`. A finding with only reasoning and no evidence is `minor`.
 
-A finding is `pre-existing` when the defect existed before the PR, and the PR does not add it or make it worse. The author is not responsible for it. It never blocks the PR and never changes the verdict. Make it class c only when it deserves a follow-up. Else drop it.
+A finding is `pre-existing` when the defect existed before the PR, and the PR does not add it or make it worse. The author is not responsible for it. It never blocks the PR and never changes the verdict. Record it in the report. Assign class c only if it needs a follow-up. Otherwise omit it from the class lists. Keep it in the private validation record.
 
 A `.claude/RELIABILITY.md` item whose trigger matches the diff and whose check fails is a finding. Give it a severity like any other finding. Name the item in the finding.
 
@@ -110,10 +128,10 @@ A `.claude/RELIABILITY.md` item whose trigger matches the diff and whose check f
 The class says when the finding gets its fix (`CODING_STANDARDS.md` → Review class). It never goes on the PR.
 
 - **a, must fix.** The PR cannot go ready with it open. Each hard block is class a. The author fixes it before the next round.
-- **b, fix in this PR.** It can wait, but the author fixes it after the review loop, in the same PR. Use b when the fix is small, the finding can cause problems, or no feature flag gates the change.
-- **c, follow-up.** Use c only when the change is experimental and an off-by-default flag still gates it, or when the fix needs context to gather first. A class c item is a prerequisite to investigate before the flag cleanup PR merges.
+- **b, fix in this PR.** It can wait, but the author fixes it after the class a fixes, in the same PR. Use b when the fix is small, the finding can cause problems, or no feature flag gates the change.
+- **c, follow-up.** Use c for experiments behind an off-by-default flag or fixes that need more context. A class c item is a prerequisite to investigate before the flag cleanup PR merges.
 
-Give the reason for each class in one sentence. The owner can change a class in the chat, except for a hard block. Keep the class c list short and concrete. Remove each item that does not deserve a follow-up task.
+Give the reason for each class in one sentence. The owner can change a class in the chat, except for a hard block. Keep the class c list short and concrete. Omit unnecessary tasks. Retain all findings.
 
 ### Footprint
 
@@ -139,15 +157,15 @@ Write the report in this order:
 
 This report goes in the chat. It is the only place for the classes.
 
-1. **Verdict**: `Approve` when no finding is class a or class b. `Request changes` when one or more findings are class a or class b. Add the counts and the round, for example `Request changes. 1 major, 3 minor. Class a: 1, b: 2, c: 1. Round 2 of 5.`
-2. **Validation**: the Step 1 commands and the result of each command.
+1. **Verdict**: Use `Blocked` for missing evidence or a stale review. Otherwise use `Approve` when no finding is class a or class b. `Request changes` when one or more findings are class a or class b. Add the counts and the round, for example `Request changes. 1 major, 3 minor. Class a: 1, b: 2, c: 1. Round 2 of 5.`
+2. **Validation**. Record reviewer identity, independence, round, head SHA, target branch and SHA, commands and results. Cite scope decisions and rewrite comparisons. Include the concern checks, evidence and unknowns. Keep private sources in the private report.
 3. **Footprint**: the count, the list, the discussion flag when the count is more than 3, and the split proposal or `No split recommended.`
 4. **Class a (must fix)**: each item with its label, its file:line, its evidence, its fix and, when it is not a hard block, the reason for the class. When the list is empty, write `None.`
 5. **Class b (fix in this PR)**: each item with its label, its file:line, its fix and the reason for the class. When the list is empty, write `None.`
 6. **Class c (follow-up)**: each item with its label, its file:line, one or two sentences and the reason that it can wait. The `[pre-existing]` items that deserve a follow-up also go here. When the list is empty, write `None.`
 7. **Decisions for the owner**: each class that the owner must confirm, for example a major that you put in class c. When there is none, omit this section.
 
-The report has exactly three finding sections: Class a, Class b and Class c. Do not add other finding sections. When the PR is clean, say so. Do not invent findings to fill a section.
+The report has exactly three finding sections: Class a, Class b and Class c. Do not add other finding sections. Only call a complete, current, approved review clean. Do not invent findings to fill a section.
 
 Before you give the report, compare the verdict with the sections. The verdict is `Approve` only when Class a and Class b are empty. When the counts in the verdict do not agree with the lists, fix the counts. When the owner changes a class, move the item and update the verdict.
 
@@ -188,7 +206,9 @@ What makes a comment land:
 
 ## Step 4: Visual checkpoint (`visual-explainer` ship page, walkthrough and screenshots)
 
-Make the visual review after the written report and before the post. The user reads this page to understand the PR: the verdict and the TL;DR, the Done when table, the changes in reading order, the findings by severity, the hand test and the rollback. Do this step also when you post nothing to GitHub. It does not change the review behavior above.
+For a blocked review, show only the private written report. Never render a blocked verdict as clean.
+
+Otherwise make the visual review after the written report and before posting. Include the verdict, summary, Done when table, changes, findings, hand test and rollback. Make the page even when you post nothing. Exclude private evidence.
 
 **Output location.** Use `pr-review-output/<repo>-<pr>/` under the directory where the session started. Do not use the review worktree or the tracked files of the PR.
 
@@ -225,9 +245,13 @@ Use the writing rules of the report: be concise, and use no em-dashes or en-dash
 
 **Walkthrough.** Write `narration.json` as the skill tells you. It is the commentary of the page walkthrough: one short text for each section. It explains what the PR does, how it does it, the findings and the hand test. It does not repeat the page. The skill renders the page with the walkthrough, and the screenshots.
 
-**Checkpoint.** Publish the page as the skill tells you. Then show the user the page link, the walkthrough result and the review preview of the next section in one message. When all deterministic checks pass and no class a item is open, post at once ([Posting to GitHub](#posting-to-github)). Else wait for the approval before you post. When the render fails, keep the written report, state the failure and continue to the preview.
+**Checkpoint.** Publish the page as the skill directs. Show the page link, walkthrough result and review preview together. If rendering fails, retain the written report. State the failure. Continue to the preview.
+
+Apply [Posting to GitHub](#posting-to-github) first. Post only a complete, current, final review with complete evidence. Never post a blocked review. Automatic posting requires passing end checks, no failing CI check and no open class a finding. Otherwise wait for human approval before posting.
 
 ## Posting to GitHub
+
+Post only a complete, current, final review. Never post a blocked review. Keep private details off the PR.
 
 Post one GitHub review with `event: "COMMENT"`. The review has only these parts:
 
@@ -241,7 +265,7 @@ Post one GitHub review with `event: "COMMENT"`. The review has only these parts:
 
 **Never put the class on the PR.** Do not write "class a", "follow-up" or "fix before the merge" in a comment or in the body. The classes stay in the chat report.
 
-Post the findings only in a single-shot review or in the last round of an adversarial review. In an earlier round, the author fixes the class a items at once, and nothing is posted.
+Keep earlier findings in the private report.
 
 **Proof of work in the PR description.** Each PR needs proof of the changed behavior in an actual run: screenshots, screen recordings or terminal sessions of the real program. When the PR description has no proof, capture it in Step 1 and add it. Do not add proof to the review or to a PR comment. A terminal GIF of the program at work is good proof. Never upload a recording or a screenshot that only shows a test suite or a unit test run. Never add the Step 4 screenshots of the review page.
 
@@ -254,18 +278,18 @@ Post the findings only in a single-shot review or in the last round of an advers
 
 - Post with no human approval only when all deterministic checks pass and no class a item is open. All checks pass when the end checks pass and no CI check fails. A pending CI check does not stop the post.
 - When a check fails, or a class a item is open, stop. Ask "Post this review on PR <url>?" in the chat. Post only after a human approves it. A headless run that cannot ask writes the review to a file and does not post it.
-- Before the post, check that the PR head is still the SHA that you reviewed (`gh pr view <n> --json headRefOid`). When it moved, the review is stale. Do not post it. Review the new head.
+- Before posting, repeat Step 1.1. If either ref changed, stop. Require another independent round within the limit.
 - This skill does not mark the PR ready. The author marks it ready after the review loop (`CODING_STANDARDS.md` → Pull requests and proof of work). Never merge the PR.
 
 Getting the line anchors right, which is the part that bites:
 
 ```bash
-# The real unified diff. Anchors must be `+` lines in THIS output.
+# The real unified diff. Use added or removed lines from this diff.
 gh api "repos/<owner>/<repo>/pulls/<n>" -H "Accept: application/vnd.github.v3.diff" > /tmp/pr.diff
 ```
 
 - **Do not use `gh pr diff --patch`** to compute line numbers. It returns one `format-patch` blob per commit, so walking it cumulatively gives numbers that look plausible and are wrong.
-- An anchor must be a line **added by the diff** (`side: "RIGHT"`). GitHub rejects comments on lines outside the diff.
+- Use `RIGHT` for additions and `LEFT` for deletions. Keep findings without a valid anchor in the report.
 - Want to comment on pre-existing code the PR merely uses? Re-anchor to the new line that introduces the problem, and name the pre-existing file:line in the body.
 - Renamed files appear as a rename with a near-empty diff, so their contents are usually not anchorable even though they look new. Check before assuming.
 - Findings that repeat in a sibling file (Tool vs Skill, TS vs Python) go in one comment that names the other location, not two near-identical comments.
@@ -273,7 +297,7 @@ gh api "repos/<owner>/<repo>/pulls/<n>" -H "Accept: application/vnd.github.v3.di
 Then post one review:
 
 ```bash
-# review.json: {commit_id, event:"COMMENT", body, comments:[{path, line, side:"RIGHT", body}]}
+# review.json: {commit_id, event:"COMMENT", body, comments:[{path, line, side:"RIGHT" or "LEFT", body}]}
 gh api "repos/<owner>/<repo>/pulls/<n>/reviews" --method POST --input review.json
 ```
 
