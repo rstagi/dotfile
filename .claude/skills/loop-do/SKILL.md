@@ -13,7 +13,7 @@ argument-hint: "<request>"
 
 > Source of truth for these rules: [`CODING_STANDARDS.md`](../../../CODING_STANDARDS.md). When this skill and that file differ, the file wins. Update the file first.
 
-Do the work yourself, in this chat. Do not call scripts. Do not send notifications. Do not use the Beluga board. Do not write plan or state files.
+Coordinate the work in this chat. Delegate the review to an independent agent. Do not call scripts. Do not send notifications. Do not use the Beluga board. Do not write plan or state files.
 
 ## 1. Read
 
@@ -27,13 +27,15 @@ Do the work yourself, in this chat. Do not call scripts. Do not send notificatio
 
 ## 2. Ask
 
-Ask a question only when one of these unknowns blocks the work:
+Follow `CODING_STANDARDS.md` → Delegation and scope. Separate the original request, explicit owner decisions and agent assumptions in each delegation. Require owner confirmation before unrelated removals or unresolved material choices. Specify what stays and goes in flag cleanup.
+
+Also ask when one of these conditions applies:
 
 - You cannot find a check command.
 - The request has two meanings that give different results.
 - The request asks for an action that is destructive or that you cannot reverse.
 
-Ask all the questions in one batch. Use `AskUserQuestion` when it is available, else plain text. Give a recommended default for each question. For each other unknown, choose a default and write it in the plan. When nothing blocks, ask nothing.
+Ask all the questions in one batch. Use `AskUserQuestion` when it is available, else plain text. Give a recommended default for each question. For each minor detail, choose a default and write it in the plan. When nothing blocks, ask nothing.
 
 ## 3. Plan
 
@@ -44,7 +46,7 @@ Write a short plan in chat. Do not ask the user to approve it. The plan has:
 - **Phases.** 1 to 3 phases. Give each phase an imperative title and the files that it touches.
 - **Independent.** Mark two phases as independent only when they have no dependency and touch different files.
 - **Defaults.** The defaults that you chose in step 2.
-- **Review.** One review round, or an adversarial review when the change touches more than 10 files or a critical part (`CODING_STANDARDS.md` → Adversarial review).
+- **Adversarial review.** Add this dedicated phase to every PR plan (step 7).
 - **Flag cleanup PR.** Say if a feature flag gates the change. Then step 8 opens the flag cleanup PR.
 
 ## 4. Build
@@ -61,6 +63,8 @@ Write a short plan in chat. Do not ask the user to approve it. The plan has:
 7. When a check still fails after 5 fix rounds, stop. Ask a human in the chat. Give the check, its last output and the 5 fixes that you tried.
 8. Never skip a flaky test. Never add a sleep or a retry to make it pass. Find the root cause. When you cannot find it, remove the test and write the reason in the commit message and in the PR description.
 9. Commit after each phase. Use a short commit message. End it with the trailer `Verified-by: <verify|code-review|pr-review|tests|none>` (`CODING_STANDARDS.md` → Commit stamp). With `none`, add a line `Unverified: <reason>`.
+
+Apply `CODING_STANDARDS.md` → Rewrite evidence before and after each rebase, squash or stack update. Stop if evidence is missing.
 
 ## 5. Check the plan
 
@@ -80,20 +84,24 @@ When you are not sure, use **partial**. Fix each partial or missing criterion. T
 4. Never show secrets or real user data in the proof.
 5. Push the branch. Put the proof in one `## Proof` section of the PR description.
 
-## 7. Review
+## 7. Adversarial review
 
-1. Run the `pr-review` skill on the PR. Give each finding a severity and a class: a (must fix), b (fix in this PR) or c (follow-up).
-2. With one review round: fix the class a and class b items. Run the end checks again.
-3. With an adversarial review: fix the class a items, run the end checks and review again. Stop when no class a item is open. Do at most 5 rounds. Each round reads the findings of the earlier rounds. After the loop, fix the class b items and run the end checks again. Do not do another review round.
-4. Push the fixes.
-5. Post the review with no human approval only when all deterministic checks pass (the end checks pass and no CI check fails) and no class a item is open. Else stop and ask a human in the chat before you post.
-6. Never write the class on the PR.
+Apply `CODING_STANDARDS.md` → Adversarial review to every PR, including cleanup and stacked PRs. Use exactly one independent agent per round who did no implementation. Never substitute self-review. Limit each PR to five rounds.
+
+Check scope, policy concerns, rewrite evidence and fixes independently each round. In later rounds, search only for new class a findings. Never suppress findings. Fix class a items test-first, then class b items. Repeat end checks and refresh proof. Push fixes before the next independent round, including after class b fixes.
+
+Require independent approval for the final head and current target SHAs before ready and before a human merges. Either change invalidates approval. Block ready and merge without a reviewer, evidence or current approval. Keep or return the PR to draft. Tell the owner.
+
+Use `pr-review` for each round. Post only a complete, current, final review. Never post a blocked review. Keep private details off the PR.
+
+- Automatic posting requires passing end checks, no failing CI check and no open class a finding. Otherwise ask a human before posting. If you cannot ask, save the review without posting.
+- Never write the class on the PR.
 
 ## 8. Mark the PR ready
 
-1. When the end checks pass or only external failures stay, the review ends and the proof is in the PR description, run `gh pr ready <n>`. Remove `WIP: ` from the title with `gh pr edit <n> --title`.
+1. Check the approval against both refs. Require proof and passing end checks except for external failures. Only then run `gh pr ready <n>`. Remove `WIP: ` with `gh pr edit <n> --title`.
 2. Leave the PR a draft when a developer must give major input, for example when the change is too risky or 5 review rounds left class a items open. Tell the owner the reason.
-3. When a feature flag gates the change, open the flag cleanup PR as a draft, stacked on the feature branch (`CODING_STANDARDS.md` → Feature flags). List the class c items in its description as prerequisites to investigate before its merge. It stays a draft.
+3. When a feature flag gates the change, open the flag cleanup PR as a draft, stacked on the feature branch (`CODING_STANDARDS.md` → Feature flags). List the class c items in its description as prerequisites to investigate before its merge. Keep it in draft until the owner gives explicit confirmation of full rollout and it passes steps 5 to 8.
 4. Never merge a PR.
 
 ## 9. Report
@@ -102,13 +110,14 @@ Give a short report in chat:
 
 - the PR link, its state (ready or draft) and the reason when it is a draft,
 - the flag cleanup PR link, when there is one,
+- the reviewer, round, head and target SHAs, verdict, evidence and blockers,
 - the state of each *Done when* criterion,
 - the class c findings, each in one line.
 
 ## Hard rules
 
 - Never invent a check command.
-- Never ask a question that the request, the code or a default answers.
+- Never treat a default as owner confirmation.
 - Run the end checks at the end of the build, not after each phase or commit.
 - Never mark a PR ready when a check fails, unless the failure is external (`CODING_STANDARDS.md` → External failures).
 - Stop and ask a human when a check still fails after 5 fix rounds and the failure is not external.
