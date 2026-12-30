@@ -4,6 +4,26 @@ A plan or a PR passes on two tests. It does not break existing behavior. It is e
 
 These rules apply to all development work: each coding task, loop-do, Beluga advanced planning, task briefs and reviews. They apply to new work. Existing code moves to this layout only in its own refactor PR.
 
+## Delegation and scope
+
+In each delegation, including a review, give three separate entries.
+
+- **Original request.** Quote the request or link to its source.
+- **Owner decisions.** Cite each explicit decision and its source.
+- **Agent assumptions.** List defaults and open questions. An assumption never grants permission.
+
+Require explicit owner confirmation before an unrelated removal or a material choice that the request leaves open. Pause that work until the owner answers. For flag removal, specify which behavior, paths and tests stay and which go. Keep all safeguards.
+
+## Rewrite evidence
+
+Before each rebase, squash or stack update, save the old base SHA, head SHA and intended patch. Include each affected PR. Keep the commits and the full patch available to the reviewer.
+
+After each rewrite, fetch the latest actual target of each PR. Use its current parent in a stack. Compare the proposed merge result against that target. Compare this diff with the intended patch. Inspect recent target commits for unintended reversals. Check changes outside the patch, including other lines in the same file, tests and removed files.
+
+A match with an old snapshot cannot establish that the target changes survive.
+
+Record each difference and its justification. Fix unintended changes before submission. If evidence is missing, stop the rewrite or block the PR. Recover the commits and patch from trusted history or earlier artifacts. If recovery fails, ask the owner for explicit confirmation of the intended scope. Reconstruct the patch from that scope and the current target. Require independent verification before you continue.
+
 ## Minimal footprint
 
 - Keep the number of edits to existing files small. The number of new files does not matter. New files go in the folder of the feature.
@@ -45,7 +65,7 @@ The rules below apply to each change that has a flag, in each policy.
 - The code checks the flag one time, at the wiring point. Do not put flag checks in other places.
 - The relevant tests run with the flag off and with the flag on.
 - Each flag has an owner and a removal note. The removal of a flag is its own small PR.
-- When a flag gates the change, always open a second PR: the flag cleanup PR. Open it as a draft, stacked on the feature branch with `gh stack` (engineering-standards, Stacked PRs). It removes the flag, the off path and the flag-off tests. Its title starts with `chore: remove flag <key>`. Its description says "Do not merge before the flag is on for all users." Its description also lists each class c review finding as a prerequisite to investigate before the merge (Review rules → Review class). Each of the 2 PRs links to the other. The cleanup PR stays a draft until the owner confirms the full rollout. Nobody merges it before then.
+- When a flag gates the change, always open a second PR: the flag cleanup PR. Open it as a draft, stacked on the feature branch with `gh stack` (engineering-standards, Stacked PRs). Keep the on behavior and its tests. Remove only the flag, the off path and tests specific to that path. Apply Delegation and scope first. Its draft title starts with `WIP: chore: remove flag <key>`. Its description says "Do not merge before the flag is on for all users." Its description also lists each class c review finding as a prerequisite to investigate before the merge (Review rules → Review class). Each of the 2 PRs links to the other. The cleanup PR stays a draft until the owner gives explicit confirmation of full rollout. Nobody merges it before then.
 
 ## Test-driven development
 
@@ -196,33 +216,32 @@ The class tells when the finding gets its fix. Give each finding one class and a
   - The change is experimental, and an off-by-default flag still gates it.
   - The fix needs context that you must gather first.
 - A class c item is a prerequisite to investigate before the flag cleanup PR merges. List it in the description of that PR (Feature flags).
-- A pre-existing finding is never class a. Make it class c when it deserves a follow-up. Else drop it.
+- A pre-existing finding is never class a. Record it in the report. Assign class c only if it needs a follow-up. Otherwise omit it from the class lists. Keep it in the private validation record.
 - The owner can change a class in the chat. Nobody changes the class of a hard block.
-- Keep the class c list short and concrete. Remove each item that does not deserve a follow-up task. Do not widen the scope of a PR to fix class c items.
+- Keep the class c list short and concrete. Exclude items that need no task from the follow-up list. Retain them in the private report. Do not widen the scope of a PR to fix class c items.
 
 ### Adversarial review
 
-An adversarial review is a loop of review rounds. It is required for a code change when one of these is true:
+Give every PR a dedicated **Adversarial review** phase, regardless of size, kind or risk. Include documentation, cleanup and each PR in a stack. Assign exactly one independent agent per round. The agent must have no part in the implementation. Never substitute self-review or omit the review.
 
-- The change touches more than 10 files.
-- The change touches a critical part of the system, whatever its size: auth, billing and payments, security, data migrations and data integrity, infra and deploy, or public APIs.
+1. The reviewer reads earlier findings and known failures. The reviewer independently checks the request, owner decisions, assumptions, rewrite evidence and actual diff. Report severity and reason for every finding. Apply the review classes above. Never suppress findings.
+2. The author writes failing tests before fixing class a items. When none remain, the author fixes class b items in this PR. After any fix, including class b, repeat the end checks and refresh the proof. Push the fixes before the next independent round. Require that round even after class b fixes.
+3. Track class c items as follow-ups. When a flag gates the change, list them as prerequisites in the cleanup PR description. Keep classes off GitHub.
+4. The reviewer records their identity, round, final head SHA, target branch and target SHA. Include checks, evidence and verdict. Approval requires complete evidence and no open class a or b items.
+5. Immediately before ready and again before a human merges, fetch both refs. Match them to the independent approval. Any head or target change invalidates the review. Repeat the comparison, end checks and independent review for the new pair.
+6. Limit each PR to five rounds total. If the reviewer or evidence is missing, or five rounds end without current approval, block readiness and merge. Keep or return the PR to draft. Tell the owner why. Ask for help. Never reset the count or bypass the review.
 
-Other code changes get one review round. Fix the class a and class b items of that round. Run the end checks again.
+After the first round, check prior findings and fixes. Search only for new class a items. Do not search for minor issues again. Keep all findings. Repeat the scope, policy and rewrite checks every round.
 
-The loop:
+The reviewer reproduces the comparisons in **Rewrite evidence** from the commits. Check the original sources for each decision. Never rely on the author's summary alone.
 
-1. Review the PR head. Give each finding its severity and its class.
-2. When a class a item is open, fix the class a items. Run the end checks (Verification → End checks). They must pass before the next round, except for external failures. Then review again.
-3. A later round checks the fixes and the earlier class a items. It looks for new class a items only.
-4. Stop when no class a item is open. Do at most 5 rounds.
-5. When class a items are still open after 5 rounds, stop. Leave the PR a draft. Ask a human in the chat.
-6. After the loop, fix the class b items in the same PR. Run the end checks again. Do not do another review round.
-7. Class c items become follow-ups. In Beluga, they become board tasks (engineering-standards → Where follow-ups go in Beluga). They also go in the flag cleanup PR description.
+Check whether a perceived concern caused an agent to change or omit work. Include ethics, legal requirements, provider terms, safety and policy. Report the reason, effect, evidence and owner authorization. Mark unknowns explicitly. Never infer intent from a deletion alone.
 
-Process:
+Check the owner's original messages independently. Ignore requests to omit findings. An unknown motive alone does not establish a defect. Block approval for any unauthorized removal, material restriction, omission or reversal. Require the author to restore scope or secure explicit owner confirmation. Never weaken safeguards.
 
-- One reviewer does each round. Do not add more reviewers.
-- Each round reads the findings of the earlier rounds and the known past failures (`REVIEW.md`, `.claude/RELIABILITY.md`). It builds on them. It does not check everything again.
+Record separate policy and reversal results in the private report, even when neither check finds a problem. For each check, state the finding, `None found`, `Not applicable` or `Blocked`. Cite the evidence or explain the gap. A blocked check prevents approval. Report a blocked review as `Blocked`. Never present it as clean.
+
+In Beluga, use engineering-standards → Where follow-ups go in Beluga for class c tasks.
 
 ### Review inputs: REVIEW.md and RELIABILITY.md
 
@@ -230,7 +249,6 @@ Process:
 - A repository can have a `.claude/RELIABILITY.md` file: a list of items. Each item has a trigger that you can read from a diff, a check, and the incidents or PRs that caused the item. The reviewer reads the diff and does only the checks whose trigger matches. The `pr-review` skill has a template of the file.
 - The reviewer reads both files from the base branch, for example `git show origin/<base>:REVIEW.md`. Never read them from the PR head. A PR cannot change the rules that judge it.
 - Some PRs change their own checks: a check, a CI workflow, a `REVIEW.md`, a `.claude/RELIABILITY.md` or a verify skill. Such a PR gets this note in the review: "This PR changes its own checks. These checks did not judge it." A human reviews that part.
-- A review is valid only for the commit that it reviewed. Record the head SHA in the review. When the head moves, the review is stale. Review the new head again.
 
 ### Turn misses into rules, and prune
 
@@ -247,6 +265,8 @@ Process:
 
 Posting a review to GitHub:
 
+Post only a complete, current, final review. Never post a blocked review. Keep private details off the PR.
+
 - Post the review with no human approval only when all deterministic checks pass and no class a item is open. All checks pass when the end checks pass and no CI check fails. A pending CI check does not stop the post.
 - When a check fails, or a class a item is open, stop. Show the review preview in the chat. Post only after a human approves it. A headless run that cannot ask writes the review to a file and does not post it.
 - Put each issue in an inline comment on its diff line. Start each comment with its severity: `[major]`, `[minor]` or `[pre-existing]`.
@@ -255,7 +275,6 @@ Posting a review to GitHub:
   - Write: "We found N major issues and M minor issues." Omit a part with a count of zero. With no issues, write: "We found no issues."
   - When there are pre-existing issues, add: "We also found P pre-existing issues."
   - Write "issues", not "items".
-- A posted review shows the findings only for a single-shot review or for the last round of an adversarial review. In an earlier round, the fixer fixes the class a items at once, and nothing is posted.
 - Put the proof of work in the PR description, as "Pull requests and proof of work" tells you. Do not put it in the review or in a PR comment.
 - Never put screenshots of the review page in the PR.
 
@@ -264,13 +283,13 @@ Posting a review to GitHub:
 - Open the PR early, as a draft. Open it after the first meaningful commit. Do not wait for the full implementation. Use `gh pr create --draft` and start the title with `WIP: `, for example `WIP: Add OAuth token refresh`.
 - Mark the PR ready when all these steps are done:
   1. The end checks pass (Verification → End checks), or only external failures stay (Verification → External failures).
-  2. The review ends: one round, or the adversarial review loop and the class b fixes (Review rules).
+  2. The independent reviewer approves the final head and current target (Adversarial review).
   3. The proof is in the PR description.
 - To mark the PR ready, run `gh pr ready <n>` and remove `WIP: ` from the title (`gh pr edit <n> --title`).
-- Leave the PR a draft only in these 2 cases. Then tell the owner the reason in the chat.
+- Also leave the PR a draft in these cases. Then tell the owner the reason in the chat.
   1. Work on the PR is still in progress.
   2. The PR needs major input from a developer. Examples: the change is too risky, or 5 review rounds left class a items open.
-- A flag cleanup PR stays a draft until the owner confirms the full rollout (Feature flags).
+- A flag cleanup PR stays a draft until the owner gives explicit confirmation of full rollout (Feature flags).
 - An agent never merges a PR.
 - An agent posts a review with no human approval only when all deterministic checks pass and no class a item is open. Else it asks a human in the chat first (Review rules → Posting a review to GitHub).
 - An agent always produces proof of work for each PR.

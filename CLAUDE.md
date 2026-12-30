@@ -2,7 +2,17 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-Follow `CODING_STANDARDS.md` for plans, code and reviews. A plan or a PR blocks only on security, unprotected breakage of existing behavior, or a failing deterministic check. An external failure does not block (`CODING_STANDARDS.md` → External failures). These hard blocks are always fixed. A PR review labels each finding `[major]`, `[minor]` or `[pre-existing]` on the PR. In the chat, it gives each finding a class: a (must fix), b (fix in this PR) or c (follow-up). A pre-existing finding never blocks. A PR opens early as a `WIP: ` draft. The agent runs all CI checks locally at the end, reviews (an adversarial loop of at most 5 rounds for more than 10 files or a critical area), then marks the PR ready. A flagged change also gets a draft flag cleanup PR.
+Follow `CODING_STANDARDS.md` for plans, code and reviews. Apply the hard blocks, severity labels and private review classes in Review rules. Open an early `WIP: ` draft. Run the end checks locally. Attach proof before ready. Open a stacked draft for flag cleanup. Only humans merge.
+
+- In each delegation, separate the original request, explicit owner decisions and agent assumptions. Cite the sources.
+- Require explicit owner confirmation before unrelated removals or material choices that the request leaves open.
+- For flag removal, specify which behavior, paths and tests stay and which go.
+- Before each rewrite, save the old base SHA, head SHA and intended patch. Follow `CODING_STANDARDS.md` → Rewrite evidence after each rebase, squash or stack update.
+- Require a dedicated Adversarial review phase for every PR, including cleanup and stacked PRs. Use one independent agent per round who did no implementation. Never use self-review or bypass review.
+- The reviewer independently checks the evidence against the latest actual target. Check whether a perceived concern caused an agent to change or omit work. Include ethics, legal requirements, provider terms, safety and policy. Report the reason, effect, evidence and owner authorization. Mark unknowns explicitly. Never infer intent from a deletion alone. Never weaken safeguards. Never suppress findings.
+- Post only a complete, current, final review. Never post a blocked review. Keep private details off the PR.
+- Fix class a items first. Fix class b items in this PR. Run checks after each fix. Push fixes before independent review. Track class c follow-ups.
+- Before ready and before a human merges, check independent approval for the final head and current target SHAs. Either change makes the review stale. Repeat the review within five rounds total. If the reviewer, evidence or current approval is unavailable, keep or return the PR to draft. Block merge and tell the owner.
 
 ## Repository Overview
 
@@ -58,7 +68,7 @@ install.sh              Main installer: configured packages (zsh, gh, terraform,
 Brewfile                Plain apps and CLI tools. Full install runs `brew bundle`; `./install.sh <name>` installs one entry
 install-agent-skills.sh Shares loop-do, pr-review, asd-ste100 + visual-explainer + engineering-standards + verify-template skills across Claude Code, Codex, and Ratel Local
 .claude/skills/visual-explainer/ Props JSON → concept graph (graph.mjs: nodes, edges, fixed layout) → one self-contained surfable HTML page (plan|ship), zero-dep render.mjs + schemas. Narration JSON (one commentary text per report section) → report walkthrough that spotlights each section (template/walkthrough.js)
-.claude/skills/loop-do/ Pure skill, no scripts: read → ask → plan in chat → build (≤3 parallel worktree subagents in Claude Code, early WIP draft PR) → Done-when check → end checks (all CI checks locally) + proof → pr-review (1 round, or ≤5 adversarial rounds with a/b/c classes) → gh pr ready → flag cleanup PR when flagged → report
+.claude/skills/loop-do/ Plan in chat. Build with an early draft. Check the plan. Run end checks. Attach proof. Require independent Adversarial review before ready.
 .claude/skills/engineering-standards/ One-file rules for plan, execution and review (hard blocks, a/b/c review classes, coding standards, TDD, end checks, adversarial review, ready rule, human gates). Point a planner (for example Beluga advanced planning) at it. CODING_STANDARDS.md wins on conflict
 .claude/skills/verify-template/ How to write a repo's `.claude/skills/verify/` skill (start the app, smoke-test the change end to end)
 .claude/hooks/commit-gate.sh Global PreToolUse hook on Bash: reads the `Verified-by:` trailer of each `git commit`. COMMIT_GATE_MODE=off|observe (default)|enforce. Logs to ~/.claude/logs/commit-gate.jsonl. Wired by hand in ~/.claude/settings.json
